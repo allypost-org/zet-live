@@ -36,16 +36,15 @@ pub async fn run(server_config: &ServerConfig) -> anyhow::Result<()> {
 
     auth::session::spawn_expiry_reaper();
 
-    gtfs_realtime::fetcher::spawn_feed_fetcher();
+    let settings = admin::ADMIN_SETTINGS.read().await.clone();
+    gtfs_realtime::workers::start(server_config, &settings).await?;
     gtfs_schedule::fetcher::spawn_schedule_fetcher();
     gbfs::fetcher::spawn_all_feed_fetchers();
 
     info!("Waiting for initial schedule info and feed");
     {
-        let settings = admin::ADMIN_SETTINGS.read().await;
         let realtime_paused = settings.realtime_paused.unwrap_or(false);
         let static_paused = settings.static_paused.unwrap_or(false);
-        drop(settings);
 
         let mut js = tokio::task::JoinSet::new();
 
@@ -57,11 +56,11 @@ pub async fn run(server_config: &ServerConfig) -> anyhow::Result<()> {
             });
         }
 
-        if realtime_paused {
-            debug!("Realtime fetching paused, skipping initial wait");
+        if realtime_paused || server_config.disable_realtime_fetch {
+            debug!("Local realtime fetching is paused or disabled, skipping initial wait");
         } else {
             js.spawn(async move {
-                crate::proto::gtfs_realtime::fetcher::wait_for_feed_update().await;
+                crate::proto::gtfs_realtime::feed::wait_for_feed_update().await;
             });
         }
 

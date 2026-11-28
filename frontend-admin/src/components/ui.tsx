@@ -148,6 +148,8 @@ const statusClass: Record<string, string> = {
   error: "bg-[#7f1d1d] text-[#fca5a5]",
   "in-progress": "bg-[#1e3a5f] text-[#93c5fd]",
   paused: "bg-[#374151] text-[#d1d5db]",
+  idle: "bg-[#374151] text-[#d1d5db]",
+  "backing-off": "bg-[#713f12] text-[#fde68a]",
   skipped: "bg-[#374151] text-[#d1d5db]",
   acknowledged: "bg-[#374151] text-[#d1d5db]",
   replied: "bg-[#065f46] text-[#6ee7b7]",

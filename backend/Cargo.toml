@@ -36,10 +36,12 @@ serde_with = "3.24.0"
 sha2 = "0.11.0"
 signal-hook = "0.4.5"
 sqlx = { version = "0.9", features = ["json", "macros", "postgres", "runtime-tokio", "rust_decimal", "time"] }
+subtle = "2.6.1"
 thiserror = "2.0.21"
 tikv-jemallocator = "0.7.0"
 time = { version = "0.3", features = ["serde"] }
 tokio = { version = "1.53.2", features = ["full"] }
+tokio-tungstenite = "0.29.0"
 tokio-util = "0.7.19"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["full"] }
@@ -49,6 +51,7 @@ ulid = "3.0.0"
 url = { version = "2.5.8", features = ["serde"] }
 validator = { version = "0.21.0", features = ["derive"] }
 webpki-root-certs = "1.0.11"
+whoami = { version = "2.1.2", default-features = false, features = ["std"] }
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 
 [build-dependencies]

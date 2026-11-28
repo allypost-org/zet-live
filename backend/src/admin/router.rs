@@ -30,6 +30,7 @@ pub fn create_admin_router(state: AdminState) -> Router {
         .route("/settings", get(get_settings))
         .route("/settings/{name}", get(get_setting).put(put_setting))
         .route("/sync/realtime", post(force_sync_realtime))
+        .route("/sync/workers", get(get_realtime_workers))
         .route("/sync/static", post(force_sync_static))
         .route("/sync/gbfs", post(force_sync_gbfs))
         .route("/metadata", get(get_metadata))
@@ -137,9 +138,13 @@ async fn put_setting(
     }
 }
 
+async fn get_realtime_workers() -> impl IntoResponse {
+    axum::Json(crate::proto::gtfs_realtime::workers::worker_list().await)
+}
+
 async fn force_sync_realtime() -> impl IntoResponse {
     debug!("Force realtime sync triggered via admin API");
-    crate::proto::gtfs_realtime::fetcher::force_sync();
+    crate::proto::gtfs_realtime::workers::force_sync().await;
     StatusCode::ACCEPTED.into_response()
 }
 

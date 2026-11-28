@@ -8,6 +8,8 @@ use clap::{CommandFactory, Parser, ValueEnum};
 use clap_complete::Shell;
 use validator::ValidationError;
 
+use crate::proto::gtfs_realtime::workers::WorkerName;
+
 static CLI_ARGS: OnceLock<Arc<Config>> = OnceLock::new();
 
 #[derive(Debug, clap::Parser)]
@@ -139,7 +141,8 @@ pub struct DataFetcherConfig {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum CliCommands {
-    Server(ServerConfig),
+    Server(Box<ServerConfig>),
+    Worker(Box<WorkerConfig>),
 }
 
 #[derive(Debug, clap::Args)]
@@ -152,6 +155,26 @@ pub struct ServerConfig {
     /// You can set the port to 0 to have the server pick a random available port.
     #[clap(long, env = "BIND_TO", default_value = "0.0.0.0:9011")]
     pub bind_to: SocketAddr,
+
+    /// Disable the local realtime feed fetcher.
+    #[arg(long, env = "DISABLE_REALTIME_FETCH")]
+    pub disable_realtime_fetch: bool,
+
+    /// Name of the local realtime worker. Defaults to the machine hostname.
+    #[arg(long, env = "WORKER_NAME")]
+    pub worker_name: Option<WorkerName>,
+
+    /// Enable the protobuf ingest API and require this bearer key from workers.
+    #[arg(long, env = "PROTOBUF_INGEST_API_KEY", hide_env_values = true, value_parser = IngestKeyParser)]
+    pub protobuf_ingest_api_key: Option<IngestKey>,
+
+    /// Address for the private protobuf ingest listener. Use a VPN address for remote workers.
+    #[arg(
+        long,
+        env = "PROTOBUF_INGEST_BIND_TO",
+        default_value = "127.0.0.1:9012"
+    )]
+    pub protobuf_ingest_bind_to: SocketAddr,
 
     /// The `PostgreSQL` database URL to use.
     ///
@@ -204,6 +227,121 @@ pub struct ServerConfig {
     /// Session token lifetime in seconds.
     #[clap(long, env = "SESSION_MAX_AGE", default_value = "30 days")]
     pub session_max_age: jiff::Span,
+}
+
+#[derive(clap::Args)]
+pub struct WorkerConfig {
+    /// WebSocket origin of the central VPN listener, such as `ws://10.0.0.1:9012`.
+    #[arg(long, env = "WORKER_CENTRAL_URL", value_parser = parse_worker_central_url)]
+    pub central_url: url::Url,
+
+    /// Realtime feed URL for this worker. Defaults to the URL assigned by central.
+    #[arg(long, env = "WORKER_REALTIME_URL", hide_env_values = true, value_parser = WorkerRealtimeUrlParser)]
+    pub realtime_url: Option<url::Url>,
+
+    /// Name of this worker on central. Defaults to the machine hostname.
+    #[arg(long, env = "WORKER_NAME")]
+    pub name: Option<WorkerName>,
+
+    /// Bearer key configured on central.
+    #[arg(long, env = "PROTOBUF_INGEST_API_KEY", hide_env_values = true, value_parser = IngestKeyParser)]
+    pub protobuf_ingest_api_key: IngestKey,
+}
+
+impl std::fmt::Debug for WorkerConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerConfig")
+            .field("central_url", &self.central_url)
+            .field("name", &self.name)
+            .field("has_realtime_url_override", &self.realtime_url.is_some())
+            .field("protobuf_ingest_api_key", &self.protobuf_ingest_api_key)
+            .finish()
+    }
+}
+
+#[derive(Clone)]
+struct WorkerRealtimeUrlParser;
+
+impl clap::builder::TypedValueParser for WorkerRealtimeUrlParser {
+    type Value = url::Url;
+
+    fn parse_ref(
+        &self,
+        _command: &clap::Command,
+        _argument: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<Self::Value, clap::Error> {
+        value
+            .to_str()
+            .and_then(|value| url::Url::parse(value).ok())
+            .filter(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.has_host()
+                    && url.fragment().is_none()
+            })
+            .ok_or_else(|| {
+                clap::Error::raw(
+                    clap::error::ErrorKind::ValueValidation,
+                    "Worker realtime URL must use HTTP or HTTPS and have a host and no fragment",
+                )
+            })
+    }
+}
+
+#[derive(Clone)]
+pub struct IngestKey(String);
+
+impl IngestKey {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for IngestKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("IngestKey(<redacted>)")
+    }
+}
+
+#[derive(Clone)]
+struct IngestKeyParser;
+
+impl clap::builder::TypedValueParser for IngestKeyParser {
+    type Value = IngestKey;
+
+    fn parse_ref(
+        &self,
+        _command: &clap::Command,
+        _argument: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<Self::Value, clap::Error> {
+        let key = value
+            .to_str()
+            .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic()))
+            .ok_or_else(|| {
+                clap::Error::raw(
+                    clap::error::ErrorKind::ValueValidation,
+                    "Protobuf ingest API key must consist of visible ASCII characters",
+                )
+            })?;
+        Ok(IngestKey(key.to_owned()))
+    }
+}
+
+fn parse_worker_central_url(value: &str) -> Result<url::Url, &'static str> {
+    let error = "Expected a ws:// origin with a host and optional port";
+    let url = url::Url::parse(value).map_err(|_| error)?;
+    if url.scheme() != "ws"
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+    {
+        return Err(error);
+    }
+    Ok(url)
 }
 
 #[derive(Clone)]
@@ -274,4 +412,28 @@ fn hacky_dump_completions() -> impl clap::builder::TypedValueParser {
 
 fn parse_span(arg: &str) -> Result<jiff::Span, String> {
     arg.parse::<jiff::Span>().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser as _;
+
+    use super::Config;
+
+    #[test]
+    fn malformed_worker_key_is_redacted_in_cli_errors() {
+        let key = "sensitive sample key";
+        let error = Config::try_parse_from([
+            "zet-live",
+            "worker",
+            "--central-url",
+            "ws://127.0.0.1:9012",
+            "--protobuf-ingest-api-key",
+            key,
+        ])
+        .expect_err("malformed key rejected")
+        .to_string();
+        assert!(error.contains("visible ASCII"));
+        assert!(!error.contains(key));
+    }
 }

@@ -10,7 +10,7 @@ use tokio::time::Instant;
 use tracing::{debug, warn};
 use url::Origin;
 
-const MAX_RETRY_AFTER: Duration = Duration::from_mins(2);
+pub const MAX_RETRY_AFTER: Duration = Duration::from_mins(2);
 
 static BLOCKED_UNTIL: LazyLock<Mutex<HashMap<Origin, Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -60,25 +60,28 @@ pub async fn send_with_backoff(
 
     let response = client.execute(request).await?;
 
-    if matches!(
-        response.status(),
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
-    ) {
-        let delay = response
-            .headers()
-            .get(RETRY_AFTER)
-            .and_then(|x| parse_retry_after(x, jiff::Timestamp::now()));
-
-        if let Some(delay) = delay {
-            warn!(origin = %origin.ascii_serialization(), status = %response.status(), ?delay, "Server asked to retry later");
-            BLOCKED_UNTIL
-                .lock()
-                .expect("backoff lock is not poisoned")
-                .insert(origin, Instant::now() + delay);
-        }
+    if let Some(delay) = retry_after(&response) {
+        warn!(origin = %origin.ascii_serialization(), status = %response.status(), ?delay, "Server asked to retry later");
+        BLOCKED_UNTIL
+            .lock()
+            .expect("backoff lock is not poisoned")
+            .insert(origin, Instant::now() + delay);
     }
 
     Ok(response)
+}
+
+pub fn retry_after(response: &reqwest::Response) -> Option<Duration> {
+    if !matches!(
+        response.status(),
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+    ) {
+        return None;
+    }
+    response
+        .headers()
+        .get(RETRY_AFTER)
+        .and_then(|value| parse_retry_after(value, jiff::Timestamp::now()))
 }
 
 fn parse_retry_after(value: &HeaderValue, now: jiff::Timestamp) -> Option<Duration> {

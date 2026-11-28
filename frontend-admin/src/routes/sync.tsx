@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 
 import { Button, Card, Empty, Label, Row, Spinner, StatusBadge } from "@/components/ui";
-import { useForceSync, useMetadata } from "@/lib/queries";
+import { useForceSync, useMetadata, useRealtimeWorkers } from "@/lib/queries";
 
 function SyncRow({ label, type }: { label: string; type: "realtime" | "static" | "gbfs" }) {
   const force = useForceSync();
@@ -21,6 +21,52 @@ function SyncRow({ label, type }: { label: string; type: "realtime" | "static" |
         </Button>
       </div>
     </Row>
+  );
+}
+
+function RealtimeWorkersCard() {
+  const { data, isLoading, isError } = useRealtimeWorkers();
+
+  return (
+    <Card>
+      {isLoading ? (
+        <Spinner />
+      ) : isError || data === undefined ? (
+        <Empty>Failed to load realtime workers.</Empty>
+      ) : data.length === 0 ? (
+        <Empty>No realtime workers connected.</Empty>
+      ) : (
+        data.map((worker) => (
+          <Row key={worker.id}>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="text-sm font-medium text-[#cbd5e1]">
+                {worker.name ?? (worker.kind === "local" ? "Central" : `Worker #${worker.id}`)}
+                {worker.kind === "local" && " (local)"}
+              </span>
+              {worker.name !== null && (
+                <span className="text-text-dim font-mono text-xs">#{worker.id}</span>
+              )}
+              {worker.kind === "remote" && (
+                <span className="text-text-dim font-mono text-xs break-all">{worker.address}</span>
+              )}
+              <span className="text-text-dim text-xs">
+                {worker.nextFetchAt ? (
+                  <>
+                    Next fetch{" "}
+                    <time dateTime={worker.nextFetchAt}>
+                      {new Date(worker.nextFetchAt).toLocaleString()}
+                    </time>
+                  </>
+                ) : (
+                  "No fetch scheduled"
+                )}
+              </span>
+            </div>
+            <StatusBadge status={worker.status} />
+          </Row>
+        ))
+      )}
+    </Card>
   );
 }
 
@@ -80,6 +126,11 @@ export function SyncRoute() {
         <SyncRow label="Force Static Sync" type="static" />
         <SyncRow label="Force GBFS Sync" type="gbfs" />
       </Card>
+
+      <h2 className="text-text-muted mt-6 mb-2 text-sm font-semibold tracking-wide uppercase">
+        Realtime Workers
+      </h2>
+      <RealtimeWorkersCard />
 
       <h2 className="text-text-muted mt-6 mb-2 text-sm font-semibold tracking-wide uppercase">
         Metadata

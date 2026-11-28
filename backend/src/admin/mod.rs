@@ -106,7 +106,12 @@ pub async fn update_setting(
     .map_err(|e| UpdateSettingError::Database(e.to_string()))?;
 
     let loaded = settings::load_from_db().await;
-    *ADMIN_SETTINGS.write().await = loaded.clone();
+    {
+        let mut settings = ADMIN_SETTINGS.write().await;
+        *settings = loaded.clone();
+        crate::proto::gtfs_realtime::workers::settings_changed(&settings).await;
+        drop(settings);
+    }
 
     if name == "globalNotices" {
         crate::server::routes::v1::broadcast_notices(&loaded.global_notices).await;

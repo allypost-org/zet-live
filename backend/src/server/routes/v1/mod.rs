@@ -28,7 +28,7 @@ use crate::{
     entity::util::{mixed_value::MixedValue, versioned::Versioned},
     proto::{
         gbfs::fetcher::wait_for_gbfs_update,
-        gtfs_realtime::{data::transit_realtime::FeedMessage, fetcher::subscribe_feed},
+        gtfs_realtime::{data::transit_realtime::FeedMessage, feed::subscribe_feed},
         gtfs_schedule::data::{
             geo::LatLng,
             stop_bearing::{Bearing, load_stop_bearings},

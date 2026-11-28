@@ -23,6 +23,7 @@ import {
   feedbackRowSchema,
   featureFlagRowSchema,
   metadataMapSchema,
+  realtimeWorkersSchema,
   toastPayloadSchema,
   userDetailSchema,
   userNoticeRowSchema,
@@ -33,6 +34,7 @@ export const qk = {
   settings: ["settings"] as const,
   connections: ["connections"] as const,
   metadata: ["metadata"] as const,
+  realtimeWorkers: ["realtime-workers"] as const,
   authProviders: ["auth-providers"] as const,
   users: ["users"] as const,
   userDetail: (id: string) => ["users", id] as const,
@@ -65,6 +67,15 @@ export function useMetadata() {
   return useQuery({
     queryKey: qk.metadata,
     queryFn: async ({ signal }) => parse(metadataMapSchema, await api.get("/metadata", signal)),
+    refetchInterval: 5000,
+  });
+}
+
+export function useRealtimeWorkers() {
+  return useQuery({
+    queryKey: qk.realtimeWorkers,
+    queryFn: async ({ signal }) =>
+      parse(realtimeWorkersSchema, await api.get("/sync/workers", signal)),
     refetchInterval: 5000,
   });
 }

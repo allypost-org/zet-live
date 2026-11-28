@@ -42,6 +42,20 @@ export type MetadataEntry = z.infer<typeof metadataEntrySchema>;
 export const metadataMapSchema = z.record(z.string(), metadataEntrySchema);
 export type MetadataMap = z.infer<typeof metadataMapSchema>;
 
+const realtimeWorkerFields = {
+  id: z.number().int().positive(),
+  name: z.string().min(1).nullable(),
+  status: z.enum(["in-progress", "paused", "backing-off", "idle"]),
+  nextFetchAt: z.string().datetime().nullable(),
+};
+
+export const realtimeWorkersSchema = z.array(
+  z.discriminatedUnion("kind", [
+    z.object({ ...realtimeWorkerFields, kind: z.literal("local") }),
+    z.object({ ...realtimeWorkerFields, kind: z.literal("remote"), address: z.string().ip() }),
+  ]),
+);
+
 export const feedbackRowSchema = z.object({
   id: z.number(),
   category: z.string(),
