@@ -13,6 +13,7 @@ import {
   isMoving,
   makeTrack,
   positionAt,
+  speedAt,
   type Position,
   type Track,
 } from "@/app/vehicle-track";
@@ -34,6 +35,22 @@ const MAX_ANIMATED_MOVE_DEGREES = 0.02;
 const MIN_STEP_PIXELS = 2;
 /** Minimum time between two updates of the source. */
 const MIN_UPDATE_INTERVAL_MS = 1000 / 30;
+
+/**
+ * A move continues for this time after the next position is expected, while
+ * the vehicle slows down to a stop. The feed does not tell if a vehicle will
+ * stop, for example at a stop or at a traffic light. If the next position
+ * shows that the vehicle still moves, a new move starts before the vehicle
+ * slows down. Otherwise, the vehicle stops smoothly.
+ */
+const MAX_BRAKE_MS = 1500;
+/**
+ * At the start of a move, the speed changes from the current speed of the
+ * vehicle to the new speed during this time. This prevents sudden changes of
+ * speed, also at a start from a stop. The vehicle still arrives when the next
+ * position is expected.
+ */
+const MAX_ACCEL_MS = 1000;
 
 /** How a vehicle moves to its new position. */
 export type VehicleMove = {
@@ -135,8 +152,9 @@ function largestVisibleStep(
 /**
  * Sets `data` on the GeoJSON source `sourceId`. With `motion` "animate", a
  * vehicle with a new position moves from its shown position to the new one,
- * through the route points in `moves`. The move takes the duration in `moves`,
- * so that it ends when the next position arrives. With "trail", vehicles jump to the new position.
+ * through the route points in `moves`. The vehicle moves at constant speed
+ * until the next position is expected after the duration in `moves`, then
+ * slows down to a stop. With "trail", vehicles jump to the new position.
  * Features are matched by `properties.id`. When `updateSource` is false, it only updates the tracks.
  * Returns `getTrack`, which gives the current track of a vehicle at any time, and
  * `snapshot`, which changes on each change of the tracks.
@@ -187,9 +205,14 @@ export function useAnimatedVehicleSource<D extends VehicleFeatureCollection>(
         existing && move?.from && samePosition(existing.to, move.from)
           ? [...remainingPoints(existing, now), ...move.via]
           : [];
+      const duration = move?.duration ?? DEFAULT_MOVE_INTERVAL_MS;
       next.set(
         id,
-        makeTrack([current, ...via, target], now, move?.duration ?? DEFAULT_MOVE_INTERVAL_MS),
+        makeTrack([current, ...via, target], now, duration, {
+          startSpeed: existing ? speedAt(existing, now) : 0,
+          accel: Math.min(MAX_ACCEL_MS, duration / 2),
+          brake: Math.min(MAX_BRAKE_MS, duration),
+        }),
       );
     }
     tracks.current = next;
