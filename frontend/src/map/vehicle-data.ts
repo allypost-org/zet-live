@@ -33,6 +33,7 @@ export function buildVehiclesGeoJson(
           routeId: v.routeId,
           themeColor: color,
           qBearing,
+          bearing: v.bearing,
           iconName: vehicleIconName(v.routeId, color, qBearing),
           followingState: isFollowing ? 1 : hasFollowing ? 2 : 0,
           sortKey: isFollowing ? 2 : hasFollowing ? 0 : 1,

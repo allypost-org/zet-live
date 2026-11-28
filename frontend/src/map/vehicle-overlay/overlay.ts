@@ -1,8 +1,17 @@
 import type { Map as MaplibreMap, Point } from "maplibre-gl";
-import { createVehicleIcon } from "@/utils/vehicle-icons";
+import { vehicleIconSize } from "@/utils/vehicle-icons";
 import type { Marker, VehiclePick } from "@/map/vehicle-markers";
 import { createOverlayDrawing, type OverlayMarker } from "@/map/vehicle-overlay/drawing";
 import { projectMarker, type OverlayView } from "@/map/vehicle-overlay/projection";
+import { createIconCache } from "@/map/vehicle-overlay/icon-cache";
+
+/**
+ * Memory limit for cached vehicle icons. An icon with a three-character label uses about
+ * 12 KB at pixel ratio 1, 50 KB at 2, and 110 KB at 3.
+ */
+const MAX_ICON_BYTES = 32 * 1024 * 1024;
+/** A new icon takes about 0.25 ms to draw on a desktop, and more on a phone. */
+const MAX_NEW_ICONS_PER_FRAME = 4;
 
 export function createVehicleOverlay(map: MaplibreMap, onFailure: () => void) {
   const canvas = document.createElement("canvas");
@@ -13,11 +22,13 @@ export function createVehicleOverlay(map: MaplibreMap, onFailure: () => void) {
   if (!context) throw new Error("Canvas 2D is unavailable");
 
   let view: OverlayView | undefined;
-  let data: readonly Marker[] = [];
   let paintedAt: number | undefined;
   let markers: OverlayMarker[] = [];
-  let icons = new Map<string, HTMLCanvasElement>();
   let failed = false;
+  const icons = createIconCache<HTMLCanvasElement>({
+    maxBytes: MAX_ICON_BYTES,
+    maxNewPerFrame: MAX_NEW_ICONS_PER_FRAME,
+  });
 
   function fail(error: unknown) {
     if (failed) return;
@@ -26,46 +37,17 @@ export function createVehicleOverlay(map: MaplibreMap, onFailure: () => void) {
     onFailure();
   }
 
-  const drawing = createOverlayDrawing(context, (time) => {
-    paintedAt = time;
-  });
+  const drawing = createOverlayDrawing(
+    context,
+    icons,
+    (time) => {
+      paintedAt = time;
+    },
+    fail,
+  );
 
   function onContextLost() {
     fail(new Error("Vehicle canvas context lost"));
-  }
-
-  function syncData(resetIcons: boolean) {
-    if (!view) return;
-    const nextIcons = new Map<string, HTMLCanvasElement>();
-    const { dpr } = view;
-    try {
-      for (const { iconName, icon: descriptor } of data) {
-        if (nextIcons.has(iconName)) continue;
-        const existing = resetIcons ? undefined : icons.get(iconName);
-        if (existing) {
-          nextIcons.set(iconName, existing);
-          continue;
-        }
-        const { routeId, color, qBearing } = descriptor;
-        const image = createVehicleIcon(routeId, qBearing, color, dpr);
-        const icon = document.createElement("canvas");
-        icon.width = image.width;
-        icon.height = image.height;
-        const iconContext = icon.getContext("2d");
-        if (!iconContext) throw new Error("Cannot create vehicle icon");
-        iconContext.putImageData(image, 0, 0);
-        nextIcons.set(iconName, icon);
-      }
-    } catch (error) {
-      fail(error);
-      return;
-    }
-    icons = nextIcons;
-    markers = data.map((marker) => {
-      const image = icons.get(marker.iconName)!;
-      return { ...marker, image, width: image.width / dpr, height: image.height / dpr };
-    });
-    drawing.setMarkers(markers);
   }
 
   function syncView() {
@@ -78,20 +60,26 @@ export function createVehicleOverlay(map: MaplibreMap, onFailure: () => void) {
     const { clientWidth: width, clientHeight: height } = map.getCanvas();
     if (!width || !height) return;
     const dpr = map.getPixelRatio();
+    const bearing = map.getBearing();
+    const pitch = map.getPitch();
     const matrix = Array.from(map.transform.getProjectionDataForCustomLayer(false).mainMatrix);
     if (
       view &&
       view.width === width &&
       view.height === height &&
       view.dpr === dpr &&
+      view.bearing === bearing &&
+      view.pitch === pitch &&
       matrix.every((value, index) => value === view?.matrix[index])
     )
       return;
 
-    const pixelRatioChanged = view?.dpr !== dpr;
-    view = { width, height, dpr, matrix };
+    if (view && view.dpr !== dpr) {
+      icons.clear();
+      drawing.resetIcons();
+    }
+    view = { width, height, dpr, bearing, pitch, matrix };
     drawing.setView(view);
-    if (pixelRatioChanged) syncData(true);
   }
 
   canvas.addEventListener("contextlost", onContextLost);
@@ -102,8 +90,12 @@ export function createVehicleOverlay(map: MaplibreMap, onFailure: () => void) {
   return {
     setData(next: readonly Marker[]) {
       if (failed) return;
-      data = next;
-      syncData(false);
+      // The icon size in CSS pixels does not depend on the pixel ratio.
+      markers = next.map((marker) => ({
+        ...marker,
+        ...vehicleIconSize(marker.icon.routeId, true, 1),
+      }));
+      drawing.setMarkers(markers);
     },
     /** Vehicles whose icon is within `padding` CSS pixels of `point`, top first. */
     pickAll(point: Point, padding: number): VehiclePick[] {

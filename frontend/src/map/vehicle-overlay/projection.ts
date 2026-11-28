@@ -5,6 +5,9 @@ export type OverlayView = {
   width: number;
   height: number;
   dpr: number;
+  /** Map bearing and pitch, in degrees. */
+  bearing: number;
+  pitch: number;
 };
 
 type ProjectableMarker = { track: Track; width: number; height: number };

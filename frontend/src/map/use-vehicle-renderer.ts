@@ -56,7 +56,8 @@ export function useVehicleRenderer({
             .sort((a, b) => a.properties.sortKey - b.properties.sortKey)
         : [];
     const markers = features.flatMap(({ properties }): Marker[] => {
-      const { id, tripId, iconName, routeId, themeColor, qBearing, followingState } = properties;
+      const { id, tripId, iconName, routeId, themeColor, qBearing, bearing, followingState } =
+        properties;
       const track = vehicles?.tracks.get(id);
       return track
         ? [
@@ -65,6 +66,7 @@ export function useVehicleRenderer({
               tripId,
               iconName,
               icon: { routeId, color: themeColor, qBearing },
+              bearing,
               track,
               opacity: !searchActive && followingState === 2 ? 0.1 : 1,
             },

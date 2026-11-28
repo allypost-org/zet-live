@@ -46,15 +46,41 @@ export function distanceAt(track: Track, now: number): number {
   return (total * (now - track.start)) / track.duration;
 }
 
+/** Index of the end point of the segment that contains distance `along`. */
+function segmentEnd(track: Track, along: number): number {
+  const { points, distances } = track;
+  let i = 1;
+  while (i < points.length - 1 && distances[i]! < along) i++;
+  return i;
+}
+
 export function positionAt(track: Track, now: number): Position {
   if (!isMoving(track, now)) return track.to;
   const along = distanceAt(track, now);
   const { points, distances } = track;
-  let i = 1;
-  while (i < points.length - 1 && distances[i]! < along) i++;
+  const i = segmentEnd(track, along);
   const from = points[i - 1]!;
   const to = points[i]!;
   const length = distances[i]! - distances[i - 1]!;
   const t = length > 0 ? (along - distances[i - 1]!) / length : 1;
   return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+}
+
+/**
+ * Direction of travel at `now`, in degrees clockwise from north. After the move ends,
+ * it is the direction of the last segment. Returns null if the track has no length.
+ * A segment without length uses the direction of the nearest earlier segment with length.
+ */
+export function headingAt(track: Track, now: number): number | null {
+  const { points, distances } = track;
+  for (let i = segmentEnd(track, distanceAt(track, now)); i > 0; i--) {
+    if (distances[i]! > distances[i - 1]!) {
+      const [fromLng, fromLat] = points[i - 1]!;
+      const [toLng, toLat] = points[i]!;
+      const east = (toLng - fromLng) * Math.cos((fromLat * Math.PI) / 180);
+      const degrees = (Math.atan2(east, toLat - fromLat) * 180) / Math.PI;
+      return degrees < 0 ? degrees + 360 : degrees;
+    }
+  }
+  return null;
 }

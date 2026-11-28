@@ -40,30 +40,32 @@ export function eggRadius(
   return base;
 }
 
-export function createVehicleIcon(
+/** Canvas size of a vehicle icon, in device pixels. Icons with a bearing are larger. */
+export function vehicleIconSize(routeId: string, hasBearing: boolean, pixelRatio: number) {
+  const dpr = pixelRatio;
+  const frame = 2 * (1 * dpr) + 2 * (3 * dpr) + (hasBearing ? 2 * POINT_EXTRA_RADIUS * dpr : 0);
+  return {
+    width: (BASE_BODY_WIDTH + WIDTH_PER_LABEL_CHAR * routeId.length) * dpr + frame,
+    height: BODY_HEIGHT * dpr + frame,
+  };
+}
+
+/** Draws a vehicle icon on a new canvas. `bearing` is in degrees, clockwise from up. */
+export function drawVehicleIcon(
   routeId: string,
   bearing: number | null,
   color: string,
   pixelRatio: number,
-): ImageData {
+): HTMLCanvasElement {
   const dpr = pixelRatio;
   const shadowBlur = 3 * dpr;
-  const pad = 1 * dpr;
   const extraR = POINT_EXTRA_RADIUS * dpr;
-  const bodyWidth = (BASE_BODY_WIDTH + WIDTH_PER_LABEL_CHAR * routeId.length) * dpr;
-  const bodyHeight = BODY_HEIGHT * dpr;
-  const halfW = bodyWidth / 2;
-  const halfH = bodyHeight / 2;
+  const halfW = ((BASE_BODY_WIDTH + WIDTH_PER_LABEL_CHAR * routeId.length) * dpr) / 2;
+  const halfH = (BODY_HEIGHT * dpr) / 2;
 
   const hasBearing = bearing !== null;
   const pointAngle = hasBearing ? ((bearing - 90) * Math.PI) / 180 : 0;
-
-  let canvasW = bodyWidth + 2 * pad + 2 * shadowBlur;
-  let canvasH = bodyHeight + 2 * pad + 2 * shadowBlur;
-  if (hasBearing) {
-    canvasW += 2 * extraR;
-    canvasH += 2 * extraR;
-  }
+  const { width: canvasW, height: canvasH } = vehicleIconSize(routeId, hasBearing, dpr);
 
   const canvas = document.createElement("canvas");
   canvas.width = canvasW;
@@ -71,7 +73,8 @@ export function createVehicleIcon(
 
   const cx = canvasW / 2;
   const cy = canvasH / 2;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Cannot create vehicle icon");
 
   ctx.shadowColor = "rgba(0, 0, 0, 0.6)";
   ctx.shadowBlur = shadowBlur;
@@ -105,7 +108,21 @@ export function createVehicleIcon(
   ctx.shadowOffsetY = 0;
   ctx.fillText(routeId, cx, cy);
 
-  return ctx.getImageData(0, 0, canvasW, canvasH);
+  return canvas;
+}
+
+/**
+ * Pixels of a vehicle icon, for MapLibre images and DOM canvases. Reading pixels back
+ * costs about twice as much as drawing, so the canvas overlay uses `drawVehicleIcon`.
+ */
+export function createVehicleIcon(
+  routeId: string,
+  bearing: number | null,
+  color: string,
+  pixelRatio: number,
+): ImageData {
+  const canvas = drawVehicleIcon(routeId, bearing, color, pixelRatio);
+  return canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
 }
 
 export function quantizeBearing(bearing: number | null): number | null {

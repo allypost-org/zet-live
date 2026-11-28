@@ -5,7 +5,7 @@ import { makeTrack } from "@/app/vehicle-track";
 import { projectMarker } from "@/map/vehicle-overlay/projection";
 
 const matrix = [2, 0, 0, 0, 0, -2, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1];
-const view = { matrix, width: 1000, height: 500, dpr: 2 };
+const view = { matrix, width: 1000, height: 500, dpr: 2, bearing: 0, pitch: 0 };
 
 void test("projects the route bend and keeps the hit rectangle in CSS pixels", () => {
   const bend: [number, number] = [0, 20];
