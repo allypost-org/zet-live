@@ -74,5 +74,10 @@ export function useVehicleRenderer({
     active.current.setData(markers);
   }, [enabled, vehicles, visible, showTrams, showBuses, searchActive]);
 
-  return useCallback((point: Point) => active.current?.pick(point), []);
+  const pick = useCallback((point: Point) => active.current?.pickAll(point, 0)[0], []);
+  const pickAll = useCallback(
+    (point: Point, padding: number) => active.current?.pickAll(point, padding) ?? [],
+    [],
+  );
+  return { pick, pickAll };
 }

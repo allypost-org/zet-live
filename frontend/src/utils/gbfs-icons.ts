@@ -58,18 +58,24 @@ export type StationIconDescriptor = {
   isRenting: boolean;
 };
 
+export function createStationIcon(
+  { count, isRenting }: StationIconDescriptor,
+  pixelRatio: number,
+): ImageData {
+  const [fill, ring] =
+    count > 0 && isRenting
+      ? [COLORS.available, COLORS.availableRing]
+      : [COLORS.empty, COLORS.emptyRing];
+  return drawStationIcon(count, fill, ring, pixelRatio);
+}
+
 export function ensureStationIcons(map: MaplibreMap, icons: StationIconDescriptor[]) {
   const pixelRatio = window.devicePixelRatio || 1;
 
   for (const icon of icons) {
     const name = stationIconName(icon.count, icon.isRenting);
     if (!map.hasImage(name)) {
-      const [fill, ring] =
-        icon.count > 0 && icon.isRenting
-          ? [COLORS.available, COLORS.availableRing]
-          : [COLORS.empty, COLORS.emptyRing];
-      const imageData = drawStationIcon(icon.count, fill, ring, pixelRatio);
-      map.addImage(name, imageData, { pixelRatio });
+      map.addImage(name, createStationIcon(icon, pixelRatio), { pixelRatio });
     }
   }
 }

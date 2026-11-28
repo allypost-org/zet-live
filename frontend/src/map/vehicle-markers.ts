@@ -11,4 +11,4 @@ export type Marker = {
   opacity: number;
 };
 
-export type VehiclePick = Pick<Marker, "id" | "tripId">;
+export type VehiclePick = Pick<Marker, "id" | "tripId" | "icon">;

@@ -5,7 +5,9 @@ import MapGL, {
   type MapLayerMouseEvent,
 } from "react-map-gl/maplibre";
 import { useRef, useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence } from "motion/react";
 import type {
+  LngLat,
   MapSourceDataEvent,
   MapStyleDataEvent,
   RequestTransformFunction,
@@ -34,6 +36,8 @@ import { useMapStyleImages, useVehicleIcons } from "@/map/use-map-icons";
 import { useMapHover } from "@/map/use-map-hover";
 import { OverlayLayers } from "@/map/overlay-layers";
 import { useVehicleRenderer } from "@/map/use-vehicle-renderer";
+import { collectOverlapItems, selectOverlapItem, type OverlapItem } from "@/map/overlap/items";
+import { OverlapPicker } from "@/map/overlap/overlap-picker";
 
 /** Layers that draw one stop. A click on them selects that stop. */
 const STOP_MARKER_LAYER_IDS = ["route-stop-dot", "route-stop-arrow"];
@@ -45,6 +49,10 @@ const INTERACTIVE_LAYERS = [
   "gbfs-station-markers",
 ];
 const SYMBOL_INTERACTIVE_LAYERS = [...INTERACTIVE_LAYERS, "vehicle-markers"];
+
+/** Extra hit distance around markers for the overlap picker, in CSS pixels. */
+const TOUCH_HIT_PADDING = 8;
+const MOUSE_HIT_PADDING = 2;
 
 /** Zoom at and above which all stops are shown (not just active ones). */
 const ALL_STOPS_MIN_ZOOM = 15;
@@ -238,7 +246,7 @@ export function MapContainer() {
     vehicleMotion,
     useSymbols,
   );
-  const pickOverlayVehicle = useVehicleRenderer({
+  const { pick: pickOverlayVehicle, pickAll: pickOverlayVehicles } = useVehicleRenderer({
     mapRef,
     enabled: Boolean(iconsReady && mapStyle && !useSymbols),
     vehicles: vehicleTracks,
@@ -249,55 +257,64 @@ export function MapContainer() {
     onFailure: onCanvasFailure,
   });
 
-  const handleClick = useCallback(
-    (e: MapLayerMouseEvent) => {
-      const picked = pickOverlayVehicle(e.point);
-      if (picked) {
-        useStore.getState().selectVehicle(picked.id, picked.tripId, true);
-        return;
-      }
-      const vehicleFeature = e.features?.find((x) => x.source === "vehicles");
-      if (vehicleFeature) {
-        const props = vehicleFeature.properties as Record<string, unknown>;
-        useStore.getState().selectVehicle(String(props.id), String(props.tripId), true);
-        return;
-      }
-
-      const stationFeature = e.features?.find((x) => x.source === "gbfs-stations");
-      if (stationFeature) {
-        const props = stationFeature.properties as Record<string, unknown>;
-        useStore.getState().selectGbfsStation(String(props.id), true);
-        return;
-      }
-
-      const stopFeature =
-        e.features?.find((x) => STOP_MARKER_LAYER_IDS.includes(x.layer.id)) ??
-        e.features?.find((x) => x.source === "route-stops");
-      if (stopFeature) {
-        const stopIds = JSON.parse(
-          ((stopFeature.properties as Record<string, unknown>)?.ids as string) ?? "[]",
-        ) as string[];
-        const state = useStore.getState();
-        if (
-          state.selection?.type === "stop" &&
-          state.stopSelection &&
-          stopBoardFlag &&
-          stopIds.length === 1 &&
-          state.selection.ids.includes(stopIds[0]!)
-        ) {
-          state.focusStop(stopIds[0]!);
-        } else {
-          state.selectStop(stopIds);
-        }
-        return;
-      }
-
-      useStore.getState().clearSelection();
+  const [overlap, setOverlap] = useState<{
+    /** Gives each opened picker its own exit animation. */
+    id: number;
+    lngLat: LngLat;
+    items: OverlapItem[];
+  } | null>(null);
+  const nextOverlapId = useRef(0);
+  // A selection from somewhere else, such as search, makes the picker stale.
+  useEffect(() => {
+    setOverlap(null);
+  }, [selection]);
+  const closeOverlap = useCallback(() => {
+    setOverlap(null);
+  }, []);
+  const selectFromOverlap = useCallback(
+    (item: OverlapItem) => {
+      setOverlap(null);
+      selectOverlapItem(item, stopBoardFlag);
     },
-    [pickOverlayVehicle, stopBoardFlag],
+    [stopBoardFlag],
   );
 
   const interactiveLayers = useSymbols ? SYMBOL_INTERACTIVE_LAYERS : INTERACTIVE_LAYERS;
+
+  const handleClick = useCallback(
+    (e: MapLayerMouseEvent) => {
+      if (overlap) {
+        setOverlap(null);
+        return;
+      }
+      const padding = window.matchMedia("(pointer: coarse)").matches
+        ? TOUCH_HIT_PADDING
+        : MOUSE_HIT_PADDING;
+      const items = collectOverlapItems(
+        e.target,
+        e.point,
+        padding,
+        interactiveLayers,
+        pickOverlayVehicles(e.point, padding),
+      );
+      const [only] = items;
+      if (items.length > 1) {
+        setOverlap({ id: nextOverlapId.current++, lngLat: e.lngLat, items });
+        const state = useStore.getState();
+        // A followed vehicle would pull the map away from the picker.
+        state.setFollowEnabled(false);
+        // With a sheet open, center the picker in the map area above the sheet.
+        const sheetHeight = state.selection ? window.innerHeight * SHEET_VIEWPORT_FRACTION : 0;
+        e.target.easeTo({ center: e.lngLat, offset: [0, -sheetHeight / 2], duration: 300 });
+      } else if (only) {
+        selectOverlapItem(only, stopBoardFlag);
+      } else {
+        useStore.getState().clearSelection();
+      }
+    },
+    [overlap, interactiveLayers, pickOverlayVehicles, stopBoardFlag],
+  );
+
   useMapHover(mapRef, Boolean(mapStyle && styleReady), interactiveLayers, pickOverlayVehicle);
   useFollowVehicle(
     mapRef,
@@ -447,6 +464,18 @@ export function MapContainer() {
           />
         </MapGL>
       )}
+      <AnimatePresence>
+        {mapStyle && overlap && mapRef.current && (
+          <OverlapPicker
+            key={overlap.id}
+            map={mapRef.current.getMap()}
+            lngLat={overlap.lngLat}
+            items={overlap.items}
+            onSelect={selectFromOverlap}
+            onClose={closeOverlap}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

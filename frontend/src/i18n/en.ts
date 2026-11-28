@@ -128,6 +128,15 @@ export const en = define({
   "loading.map": "Loading map",
   "loading.stops": "Loading stops",
   "loading.vehicles": "Loading vehicles",
+  "map.overlap.bikeStation": {
+    one: "Bike station, {count} bike",
+    few: "Bike station, {count} bikes",
+    other: "Bike station, {count} bikes",
+  },
+  "map.overlap.label": "Things at this place",
+  "map.overlap.stop": "Stop {name}",
+  "map.overlap.stopGroup": "{name}, all platforms",
+  "map.overlap.vehicle": "Line {route}",
   "minimized.arrivalIn": "in",
   "minimized.bikesAvailable": {
     one: "{count} bike available",

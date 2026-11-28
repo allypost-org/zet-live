@@ -61,6 +61,8 @@ export function buildGbfsStationsGeoJson(
         geometry: { type: "Point" as const, coordinates: [s.lng, s.lat] as [number, number] },
         properties: {
           id: s.id,
+          bikes,
+          isRenting: s.isRenting,
           iconName: stationIconName(bikes, s.isRenting),
           sortKey: isSelected ? 2 : bikes > 0 ? 1 : 0,
         },

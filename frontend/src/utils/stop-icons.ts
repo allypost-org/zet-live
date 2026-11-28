@@ -17,7 +17,7 @@ const OUTLINE_WIDTH = 3;
  * stop bearing. The canvas center is the dot center, so the rotation keeps the
  * dot on the stop position.
  */
-function drawStopArrow(pixelRatio: number): ImageData {
+export function createStopArrowIcon(pixelRatio: number): ImageData {
   const radius = BODY_RADIUS * pixelRatio;
   const extra = POINT_EXTRA_RADIUS * pixelRatio;
   const pad = (OUTLINE_WIDTH + 1) * pixelRatio;
@@ -54,5 +54,5 @@ function drawStopArrow(pixelRatio: number): ImageData {
 export function ensureStopArrowIcons(map: MaplibreMap) {
   const pixelRatio = window.devicePixelRatio || 1;
   if (map.hasImage(ICON_NAME)) return;
-  map.addImage(ICON_NAME, drawStopArrow(pixelRatio), { pixelRatio });
+  map.addImage(ICON_NAME, createStopArrowIcon(pixelRatio), { pixelRatio });
 }

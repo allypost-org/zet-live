@@ -105,19 +105,22 @@ export function createVehicleOverlay(map: MaplibreMap, onFailure: () => void) {
       data = next;
       syncData(false);
     },
-    pick(point: Point): VehiclePick | undefined {
-      if (failed || !view || paintedAt === undefined) return;
+    /** Vehicles whose icon is within `padding` CSS pixels of `point`, top first. */
+    pickAll(point: Point, padding: number): VehiclePick[] {
+      if (failed || !view || paintedAt === undefined) return [];
+      const hits: VehiclePick[] = [];
       for (let i = markers.length - 1; i >= 0; i--) {
         const marker = markers[i]!;
         const center = projectMarker(marker, view, paintedAt);
         if (
           center &&
-          Math.abs(center.x - point.x) <= marker.width / 2 &&
-          Math.abs(center.y - point.y) <= marker.height / 2
+          Math.abs(center.x - point.x) <= marker.width / 2 + padding &&
+          Math.abs(center.y - point.y) <= marker.height / 2 + padding
         ) {
-          return marker;
+          hits.push(marker);
         }
       }
+      return hits;
     },
     remove() {
       map.off("render", syncView);

@@ -129,6 +129,15 @@ export const hr = define<typeof en>({
   "loading.map": "Učitavanje karte",
   "loading.stops": "Učitavanje stanica",
   "loading.vehicles": "Učitavanje vozila",
+  "map.overlap.bikeStation": {
+    one: "Stanica za bicikle, {count} bicikl",
+    few: "Stanica za bicikle, {count} bicikla",
+    other: "Stanica za bicikle, {count} bicikala",
+  },
+  "map.overlap.label": "Objekti na ovom mjestu",
+  "map.overlap.stop": "Stanica {name}",
+  "map.overlap.stopGroup": "{name}, svi peroni",
+  "map.overlap.vehicle": "Linija {route}",
   "minimized.arrivalIn": "za",
   "minimized.bikesAvailable": {
     one: "Dostupan {count} bicikl",
