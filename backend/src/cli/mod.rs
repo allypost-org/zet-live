@@ -231,7 +231,8 @@ pub struct ServerConfig {
 
 #[derive(clap::Args)]
 pub struct WorkerConfig {
-    /// WebSocket origin of the central VPN listener, such as `ws://10.0.0.1:9012`.
+    /// WebSocket origin of the central listener, such as `ws://10.0.0.1:9012`.
+    /// Use `wss://` when central is behind a TLS proxy.
     #[arg(long, env = "WORKER_CENTRAL_URL", value_parser = parse_worker_central_url)]
     pub central_url: url::Url,
 
@@ -329,9 +330,9 @@ impl clap::builder::TypedValueParser for IngestKeyParser {
 }
 
 fn parse_worker_central_url(value: &str) -> Result<url::Url, &'static str> {
-    let error = "Expected a ws:// origin with a host and optional port";
+    let error = "Expected a ws:// or wss:// origin with a host and optional port";
     let url = url::Url::parse(value).map_err(|_| error)?;
-    if url.scheme() != "ws"
+    if !matches!(url.scheme(), "ws" | "wss")
         || !url.has_host()
         || !url.username().is_empty()
         || url.password().is_some()
@@ -418,7 +419,17 @@ fn parse_span(arg: &str) -> Result<jiff::Span, String> {
 mod tests {
     use clap::Parser as _;
 
-    use super::Config;
+    use super::{Config, parse_worker_central_url};
+
+    #[test]
+    fn worker_central_url_accepts_ws_and_wss_origins() {
+        for url in ["ws://10.0.0.1:9012", "wss://zet-live.example.org"] {
+            assert!(parse_worker_central_url(url).is_ok(), "{url}");
+        }
+        for url in ["http://10.0.0.1:9012", "wss://zet-live.example.org/path"] {
+            assert!(parse_worker_central_url(url).is_err(), "{url}");
+        }
+    }
 
     #[test]
     fn malformed_worker_key_is_redacted_in_cli_errors() {
