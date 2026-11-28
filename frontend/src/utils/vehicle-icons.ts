@@ -1,4 +1,5 @@
 import type { Map as MaplibreMap } from "maplibre-gl";
+import { iconFont } from "@/utils/icon-font";
 
 const BEARING_STEP = 12;
 const POINT_SPREAD = (50 * Math.PI) / 180;
@@ -99,7 +100,7 @@ export function drawVehicleIcon(
   ctx.stroke();
 
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = `800 ${TEXT_SIZE * dpr}px IosevkAllyP, sans-serif`;
+  ctx.font = iconFont(TEXT_SIZE * dpr);
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
   ctx.shadowColor = "rgba(0, 0, 0, 0.25)";

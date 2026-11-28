@@ -1,4 +1,5 @@
 import type { Map as MaplibreMap } from "maplibre-gl";
+import { iconFont } from "@/utils/icon-font";
 
 const STATION_RADIUS = 16;
 const STATION_TEXT = 14;
@@ -38,7 +39,7 @@ function drawStationIcon(count: number, fill: string, ring: string, pixelRatio: 
   ctx.stroke();
 
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = `800 ${STATION_TEXT * dpr}px IosevkAllyP, sans-serif`;
+  ctx.font = iconFont(STATION_TEXT * dpr);
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
   ctx.shadowColor = "rgba(0, 0, 0, 0.3)";

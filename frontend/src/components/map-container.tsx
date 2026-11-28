@@ -20,6 +20,7 @@ import { themeStore } from "@/hooks/use-theme";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { calculateLatOffset } from "@/utils/map";
 import { ensureStationIcons, type StationIconDescriptor } from "@/utils/gbfs-icons";
+import { useIconFontReady } from "@/utils/icon-font";
 import { useFeatureFlag } from "@/feature-flags-store";
 import { useSelectedStopTripIds } from "@/hooks/use-selected-stop-trips";
 import { useAnimatedVehicleSource, useVehicleMotion } from "@/hooks/use-animated-vehicle-source";
@@ -88,6 +89,8 @@ export function MapContainer() {
   const mapRef = useRef<MapRef>(null);
   const [iconsReady, setIconsReady] = useState(false);
   const [styleReady, setStyleReady] = useState(false);
+  const iconFontReady = useIconFontReady();
+  const canDrawIcons = iconsReady && iconFontReady;
   const resolvedMapStyleId = themeStore((s) => s.resolvedMapStyleId);
   const [loadedStyle, setLoadedStyle] = useState<{
     id: MapStyleId;
@@ -221,7 +224,7 @@ export function MapContainer() {
     useStore.setState({ fitBoundsTarget: null });
   }, [fitBoundsTarget]);
 
-  const symbolReady = iconsReady && useSymbols;
+  const symbolReady = canDrawIcons && useSymbols;
   useVehicleIcons(mapRef, vehicles, symbolReady);
   const vehiclesGeoJson = useMemo(
     () =>
@@ -248,7 +251,7 @@ export function MapContainer() {
   );
   const { pick: pickOverlayVehicle, pickAll: pickOverlayVehicles } = useVehicleRenderer({
     mapRef,
-    enabled: Boolean(iconsReady && mapStyle && !useSymbols),
+    enabled: Boolean(canDrawIcons && mapStyle && !useSymbols),
     vehicles: vehicleTracks,
     visible: vehiclesLayerVisible,
     showTrams,
@@ -349,7 +352,7 @@ export function MapContainer() {
     () => buildGbfsStationsGeoJson(gbfsStations, selectedGbfsStationId),
     [gbfsStations, selectedGbfsStationId],
   );
-  useRafSetData(mapRef, "gbfs-stations", gbfsStationsFeatures, iconsReady);
+  useRafSetData(mapRef, "gbfs-stations", gbfsStationsFeatures, canDrawIcons);
 
   const stationIconsToEnsure = useMemo<StationIconDescriptor[]>(() => {
     const unique = new Map<string, StationIconDescriptor>();
@@ -364,11 +367,11 @@ export function MapContainer() {
   }, [gbfsStations]);
 
   useEffect(() => {
-    if (!iconsReady) return;
+    if (!canDrawIcons) return;
     const map = mapRef.current?.getMap();
     if (!map) return;
     ensureStationIcons(map, stationIconsToEnsure);
-  }, [iconsReady, stationIconsToEnsure]);
+  }, [canDrawIcons, stationIconsToEnsure]);
 
   const isFollowingSomething = selection !== null;
 
@@ -453,7 +456,7 @@ export function MapContainer() {
 
           <OverlayLayers
             styleReady={styleReady}
-            iconsReady={iconsReady}
+            iconsReady={canDrawIcons}
             symbolReady={symbolReady}
             vehicleMarkerLayout={vehicleMarkerLayout}
             vehicleMarkerPaint={vehicleMarkerPaint}
