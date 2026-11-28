@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 import type { GeoJSONSource, Map as MaplibreMap } from "maplibre-gl";
 import type { Feature, FeatureCollection, Point } from "geojson";
@@ -8,6 +8,14 @@ import {
 } from "@/utils/polyfill/requestSomeCallback";
 import { useSetting, type VehicleMotion } from "@/settings";
 import { DEFAULT_MOVE_INTERVAL_MS } from "@/app/vehicle-move-interval";
+import {
+  distanceAt,
+  isMoving,
+  makeTrack,
+  positionAt,
+  type Position,
+  type Track,
+} from "@/app/vehicle-track";
 
 /**
  * Below this zoom, vehicles move by only a few pixels, so the trail mode is
@@ -27,23 +35,6 @@ const MIN_STEP_PIXELS = 2;
 /** Minimum time between two updates of the source. */
 const MIN_UPDATE_INTERVAL_MS = 1000 / 30;
 
-export type Position = [number, number];
-
-/**
- * A move of one vehicle along `points`, from `from` to `to`, at constant speed.
- * Times use `performance.now()`.
- */
-export type Track = {
-  from: Position;
-  to: Position;
-  /** All points of the move, from `from` to `to`. */
-  points: Position[];
-  /** Distance from `from` to each point of `points`, in degrees of latitude. */
-  distances: number[];
-  start: number;
-  duration: number;
-};
-
 /** How a vehicle moves to its new position. */
 export type VehicleMove = {
   /** Expected time until the next position, in ms. */
@@ -56,52 +47,14 @@ export type VehicleMove = {
 
 export type VehicleFeatureCollection = FeatureCollection<Point, { id: string }>;
 
-function distance(a: Position, b: Position): number {
-  const lngScale = Math.cos((a[1] * Math.PI) / 180);
-  return Math.hypot((b[0] - a[0]) * lngScale, b[1] - a[1]);
-}
-
-export function makeTrack(points: Position[], start: number, duration: number): Track {
-  const distances = [0];
-  for (let i = 1; i < points.length; i++) {
-    distances.push(distances[i - 1]! + distance(points[i - 1]!, points[i]!));
-  }
-  return {
-    from: points[0]!,
-    to: points[points.length - 1]!,
-    points,
-    distances,
-    start,
-    duration,
-  };
-}
+/** The tracks that the hook made for the features of `data`. */
+export type VehicleTracks<D extends VehicleFeatureCollection> = {
+  data: D;
+  tracks: ReadonlyMap<string, Track>;
+};
 
 function stillTrack(position: Position): Track {
   return makeTrack([position], 0, 0);
-}
-
-export function isMoving(track: Track, now: number): boolean {
-  return now - track.start < track.duration;
-}
-
-/** Distance along the track at `now`, in the units of `track.distances`. */
-function distanceAt(track: Track, now: number): number {
-  const total = track.distances[track.distances.length - 1]!;
-  if (!isMoving(track, now)) return total;
-  return (total * (now - track.start)) / track.duration;
-}
-
-export function positionAt(track: Track, now: number): Position {
-  if (!isMoving(track, now)) return track.to;
-  const along = distanceAt(track, now);
-  const { points, distances } = track;
-  let i = 1;
-  while (i < points.length - 1 && distances[i]! < along) i++;
-  const from = points[i - 1]!;
-  const to = points[i]!;
-  const length = distances[i]! - distances[i - 1]!;
-  const t = length > 0 ? (along - distances[i - 1]!) / length : 1;
-  return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
 }
 
 /** The points of a moving track after its position at `now`. */
@@ -184,22 +137,25 @@ function largestVisibleStep(
  * vehicle with a new position moves from its shown position to the new one,
  * through the route points in `moves`. The move takes the duration in `moves`,
  * so that it ends when the next position arrives. With "trail", vehicles jump to the new position.
- * Features are matched by `properties.id`. Returns a function that gives the
- * current track of a vehicle.
+ * Features are matched by `properties.id`. When `updateSource` is false, it only updates the tracks.
+ * Returns `getTrack`, which gives the current track of a vehicle at any time, and
+ * `snapshot`, which changes on each change of the tracks.
  */
-export function useAnimatedVehicleSource(
+export function useAnimatedVehicleSource<D extends VehicleFeatureCollection>(
   mapRef: { current: MapRef | null },
   sourceId: string,
-  data: VehicleFeatureCollection,
+  data: D,
   moves: ReadonlyMap<string, VehicleMove>,
   ready: boolean,
   motion: VehicleMotion,
+  updateSource: boolean,
 ) {
   const tracks = useRef(new Map<string, Track>());
   const frameId = useRef<number | null>(null);
   /** Positions in the last data given to the source. */
   const shown = useRef(new Map<string, Position>());
   const lastUpdate = useRef(0);
+  const [snapshot, setSnapshot] = useState<VehicleTracks<D> | null>(null);
 
   useEffect(() => {
     if (!ready) return;
@@ -237,6 +193,8 @@ export function useAnimatedVehicleSource(
       );
     }
     tracks.current = next;
+    setSnapshot({ data, tracks: next });
+    if (!updateSource) return;
 
     const push = (source: GeoJSONSource, frameTime: number) => {
       const positions = new Map<string, Position>();
@@ -293,7 +251,8 @@ export function useAnimatedVehicleSource(
       cancelAnimationOrIdleCallback(frameId.current);
       frameId.current = null;
     };
-  }, [mapRef, sourceId, data, moves, ready, motion]);
+  }, [mapRef, sourceId, data, moves, ready, motion, updateSource]);
 
-  return useCallback((id: string): Track | undefined => tracks.current.get(id), []);
+  const getTrack = useCallback((id: string): Track | undefined => tracks.current.get(id), []);
+  return { getTrack, snapshot };
 }

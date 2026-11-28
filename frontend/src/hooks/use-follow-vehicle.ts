@@ -7,13 +7,7 @@ import {
   appRequestAnimationFrame,
   cancelAnimationOrIdleCallback,
 } from "@/utils/polyfill/requestSomeCallback";
-import {
-  isMoving,
-  makeTrack,
-  positionAt,
-  type Position,
-  type Track,
-} from "@/hooks/use-animated-vehicle-source";
+import { isMoving, makeTrack, positionAt, type Position, type Track } from "@/app/vehicle-track";
 
 /** Duration of the first move of the map to a vehicle that the map starts to follow. */
 const CATCH_UP_MS = 500;

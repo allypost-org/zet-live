@@ -40,7 +40,7 @@ export function eggRadius(
   return base;
 }
 
-function createVehicleIcon(
+export function createVehicleIcon(
   routeId: string,
   bearing: number | null,
   color: string,
