@@ -1,5 +1,5 @@
 import { useStore } from "@/store";
-import type { GlobalNotice } from "@/app/entity/v1/message";
+import { NoticeSeverity, type Notice } from "@/gen/zet/v1/websocket_pb";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useT } from "@/i18n";
@@ -42,29 +42,27 @@ function dismissId(id: string) {
   setDismissedIds(dismissedIds);
 }
 
-type Severity = "info" | "warning" | "error";
-
-const severityStyles: Record<Severity, string> = {
-  info: "bg-blue-500/90 text-white",
-  warning: "bg-amber-500/90 text-white",
-  error: "bg-red-500/90 text-white",
+const severityStyles: Record<NoticeSeverity, string> = {
+  [NoticeSeverity.INFO]: "bg-blue-500/90 text-white",
+  [NoticeSeverity.WARNING]: "bg-amber-500/90 text-white",
+  [NoticeSeverity.ERROR]: "bg-red-500/90 text-white",
 };
 
-const severityIcons: Record<Severity, string> = {
-  info: "i",
-  warning: "!",
-  error: "x",
+const severityIcons: Record<NoticeSeverity, string> = {
+  [NoticeSeverity.INFO]: "i",
+  [NoticeSeverity.WARNING]: "!",
+  [NoticeSeverity.ERROR]: "x",
 };
 
-function getStyle(severity: Severity): string {
-  return severityStyles[severity] ?? severityStyles.info;
+function getStyle(severity: NoticeSeverity): string {
+  return severityStyles[severity] ?? severityStyles[NoticeSeverity.INFO];
 }
 
-function getIcon(severity: Severity): string {
-  return severityIcons[severity] ?? severityIcons.info;
+function getIcon(severity: NoticeSeverity): string {
+  return severityIcons[severity] ?? severityIcons[NoticeSeverity.INFO];
 }
 
-function NoticeItem({ notice, onDismiss }: { notice: GlobalNotice; onDismiss: () => void }) {
+function NoticeItem({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
   const t = useT();
   const style = getStyle(notice.severity);
   const icon = getIcon(notice.severity);

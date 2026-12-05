@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn stop_beside_straight_road() {
         let east = vec![offset(-200.0, 5.0), offset(200.0, 5.0)];
-        assert_eq!(bearings(&[("a", east, 1)]), Some(Bearing(90.0)));
+        assert_eq!(bearings(&[("a", east, 1)]), Some(Bearing(90)));
     }
 
     #[test]
@@ -226,7 +226,7 @@ mod tests {
         let degrees = bearings(&[("turn", turn, 1)]).map(Bearing::degrees);
         // The window includes the start of the turn, so the result is near north.
         assert!(
-            degrees.is_some_and(|d| !(15.0..=345.0).contains(&d)),
+            degrees.is_some_and(|d| !(15..=345).contains(&d)),
             "{degrees:?}"
         );
     }
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn stop_at_shape_start_uses_departure_direction() {
         let west = vec![offset(0.0, 0.0), offset(-200.0, 0.0)];
-        assert_eq!(bearings(&[("a", west, 1)]), Some(Bearing(270.0)));
+        assert_eq!(bearings(&[("a", west, 1)]), Some(Bearing(270)));
     }
 
     #[test]

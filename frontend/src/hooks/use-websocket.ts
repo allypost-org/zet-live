@@ -6,8 +6,11 @@ import {
   stopWorkerStopsFetching,
   type WorkerResponse,
 } from "./use-worker";
+import { create, toBinary } from "@bufbuild/protobuf";
+import type { V1Message } from "@/app/entity/v1/message";
+import { ClientMessageSchema, ToastType } from "@/gen/zet/v1/websocket_pb";
 import { API_URL } from "@/app/consts";
-import { processMessage, handleStopsUpdate } from "./use-stops";
+import { handleGbfsStations, handleStopsUpdate, handleVehicles } from "./use-stops";
 import { useStore } from "@/store";
 import { toast } from "sonner";
 import { authStore, sessionToken, clearAuth } from "@/auth-store";
@@ -19,7 +22,50 @@ const RECONNECT_DELAY_MIN_MS = 3_000;
 const RECONNECT_DELAY_SPREAD_MS = 10_000;
 
 function sendAuthMessage(ws: WebSocket, token: string | null) {
-  ws.send(JSON.stringify({ v: 1, t: "auth", d: token }));
+  const message = create(ClientMessageSchema, {
+    message: { case: "authenticate", value: { sessionToken: token ?? undefined } },
+  });
+  ws.send(toBinary(ClientMessageSchema, message));
+}
+
+const TOAST_METHODS = {
+  [ToastType.INFO]: "info",
+  [ToastType.SUCCESS]: "success",
+  [ToastType.WARNING]: "warning",
+  [ToastType.ERROR]: "error",
+} as const satisfies Record<ToastType, string>;
+
+function handleServerMessage(message: V1Message) {
+  switch (message.case) {
+    case "vehicles":
+      handleVehicles(message.value.vehicles);
+      return;
+    case "gbfsStations":
+      handleGbfsStations(message.value.stations);
+      return;
+    case "notices": {
+      const { notices } = message.value;
+      useStore.setState({ globalNotices: notices.length > 0 ? notices : null });
+      return;
+    }
+    case "accountNotices": {
+      const { notices } = message.value;
+      useStore.setState({ userNotices: notices.length > 0 ? notices : null });
+      return;
+    }
+    case "toast": {
+      const { message: text, type, duration } = message.value;
+      toast[TOAST_METHODS[type] ?? "info"](text, { duration });
+      return;
+    }
+    case "featureFlags":
+      setFeatureFlags(Object.fromEntries(message.value.enabled.map((key) => [key, true])));
+      return;
+    case "sessionRevoked":
+      clearAuth();
+      toast.info(getT()("auth.toast.sessionRevoked"));
+      return;
+  }
 }
 
 export function useWebSocket() {
@@ -33,27 +79,7 @@ export function useWebSocket() {
       const response = e.data;
       switch (response.type) {
         case "processed-message": {
-          const data = response.data.d;
-          if (typeof data === "object" && "notices" in data) {
-            useStore.setState({ globalNotices: data.notices.length > 0 ? data.notices : null });
-            return;
-          }
-          if (typeof data === "object" && "userNotices" in data) {
-            useStore.setState({
-              userNotices: data.userNotices.length > 0 ? data.userNotices : null,
-            });
-            return;
-          }
-          if (typeof data === "object" && "toast" in data) {
-            const { message, type: toastType, duration } = data.toast;
-            toast[toastType](message, { duration });
-            return;
-          }
-          if (typeof data === "object" && "featureFlags" in data) {
-            setFeatureFlags(data.featureFlags);
-            return;
-          }
-          processMessage(response.data);
+          handleServerMessage(response.data);
           return;
         }
         case "stops-update": {
@@ -93,7 +119,7 @@ export function useWebSocket() {
     async function connectWebSocket() {
       if (signal.aborted) return null;
 
-      const url = new URL(`${API_URL}/v1/ws`, window.location.href);
+      const url = new URL(`${API_URL}/v1/ws/protobuf`, window.location.href);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 
       console.log("Connecting to WebSocket", url.pathname);
@@ -157,20 +183,9 @@ export function useWebSocket() {
         ws.addEventListener(
           "message",
           (e) => {
-            if (typeof e.data === "string") {
-              try {
-                const msg = JSON.parse(e.data) as { d?: unknown };
-                if (msg.d && typeof msg.d === "object" && "sessionRevoked" in msg.d) {
-                  clearAuth();
-                  toast.info(getT()("auth.toast.sessionRevoked"));
-                }
-              } catch {
-                /* ignore malformed text */
-              }
-            } else {
-              console.log("Got data", { len: (e.data as Blob).size });
-              sendToWorker(e.data as Blob);
-            }
+            const data = e.data as Blob;
+            console.log("Got data", { len: data.size });
+            sendToWorker(data);
           },
           { signal },
         );

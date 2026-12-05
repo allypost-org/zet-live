@@ -10,9 +10,9 @@ const BATCH_SIZE: usize = 2_048;
 #[derive(Debug)]
 pub(super) struct LiveStopTimeInfo {
     pub stop_id: String,
-    pub stop_sequence: u64,
+    pub stop_sequence: u32,
     pub arrival_time: Option<i64>,
-    pub arrival_delay: Option<i64>,
+    pub arrival_delay: Option<i32>,
 }
 
 pub(super) async fn insert_vehicles(
@@ -28,10 +28,6 @@ pub(super) async fn insert_vehicles(
                     crate::proto::gtfs_schedule::data::trip_key(&vehicle.trip_id),
                     vehicle.next_stop_sequence.map(i32::try_from).transpose()?,
                     vehicle
-                        .next_stop_arrival_delay
-                        .map(i32::try_from)
-                        .transpose()?,
-                    vehicle
                         .next_stop_arrival_time
                         .map(i32::try_from)
                         .transpose()?,
@@ -44,7 +40,7 @@ pub(super) async fn insert_vehicles(
               latitude, longitude, prev_latitude, prev_longitude, bearing, next_stop_id,
               next_stop_sequence, next_stop_arrival_delay, next_stop_arrival_time) ",
         );
-        query.push_values(&rows, |mut row, (vehicle, key, sequence, delay, time)| {
+        query.push_values(&rows, |mut row, (vehicle, key, sequence, time)| {
             row.push_bind(&vehicle.id)
                 .push_bind(&vehicle.route_id)
                 .push_bind(&vehicle.trip_id)
@@ -55,10 +51,10 @@ pub(super) async fn insert_vehicles(
                 .push_bind(vehicle.longitude)
                 .push_bind(vehicle.prev_latitude)
                 .push_bind(vehicle.prev_longitude)
-                .push_bind(vehicle.bearing)
+                .push_bind(vehicle.bearing.map(f64::from))
                 .push_bind(&vehicle.next_stop_id)
                 .push_bind(sequence)
-                .push_bind(delay)
+                .push_bind(vehicle.next_stop_arrival_delay)
                 .push_bind(time);
         });
         query.build().persistent(false).execute(&mut **tx).await?;
@@ -79,7 +75,6 @@ pub(super) async fn insert_stop_times(
                 stop,
                 i32::try_from(stop.stop_sequence)?,
                 stop.arrival_time.map(i32::try_from).transpose()?,
-                stop.arrival_delay.map(i32::try_from).transpose()?,
             ))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -88,12 +83,12 @@ pub(super) async fn insert_stop_times(
             "INSERT INTO live_trip_stop_times
              (trip_id, stop_id, stop_sequence, arrival_time, arrival_delay) ",
         );
-        query.push_values(batch, |mut row, (trip, stop, sequence, time, delay)| {
+        query.push_values(batch, |mut row, (trip, stop, sequence, time)| {
             row.push_bind(trip.as_str())
                 .push_bind(&stop.stop_id)
                 .push_bind(sequence)
                 .push_bind(time)
-                .push_bind(delay);
+                .push_bind(stop.arrival_delay);
         });
         query.build().persistent(false).execute(&mut **tx).await?;
     }

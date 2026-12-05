@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, net::IpAddr};
 
 use axum::{
     Router,
@@ -8,14 +8,19 @@ use axum::{
     routing::{delete, get, patch, post, put},
 };
 use axum_extra::extract::Query;
+use prost::Message;
 use serde::Deserialize;
 use tracing::{debug, warn};
 
 use crate::{
     admin::{self, feedback::FeedbackFilter, pagination::PageQuery},
-    server::routes::v1::{
-        admin_notifications::{ToastPayload, send_notification},
-        ws::WS_CONNECTIONS,
+    proto::api::v1::ConnectionCounts,
+    server::{
+        request::IntoProtobuf,
+        routes::v1::{
+            admin_notifications::{ToastPayload, send_notification},
+            ws::WS_CONNECTIONS,
+        },
     },
 };
 
@@ -93,6 +98,18 @@ async fn auth_middleware(
             warn!("Unauthorized admin API request");
             StatusCode::UNAUTHORIZED.into_response()
         }
+    }
+}
+
+impl IntoProtobuf for HashMap<IpAddr, u32> {
+    fn into_protobuf(self) -> Vec<u8> {
+        ConnectionCounts {
+            connections: self
+                .into_iter()
+                .map(|(ip, count)| (ip.to_string(), count))
+                .collect(),
+        }
+        .encode_to_vec()
     }
 }
 

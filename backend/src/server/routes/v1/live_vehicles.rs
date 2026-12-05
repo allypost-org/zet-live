@@ -27,13 +27,13 @@ use crate::{
 const MIN_MOVE_METRES: f64 = 5.0;
 /// A vehicle with a larger estimated delay does not run this trip yet,
 /// for example because it waits for an earlier trip to end.
-const MAX_LOCATED_DELAY_SECS: u64 = 30 * 60;
+const MAX_LOCATED_DELAY_SECS: u32 = 30 * 60;
 
 /// The last position and bearing that clients got for a vehicle.
 #[derive(Debug, Clone, Copy)]
 pub struct PreviousPosition {
     pub position: LatLng,
-    pub bearing: Option<f64>,
+    pub bearing: Option<u16>,
 }
 
 pub struct LiveVehicles {
@@ -124,9 +124,9 @@ fn live_stop_times(update: &TripUpdate) -> Vec<LiveStopTimeInfo> {
         .filter_map(|stu| {
             Some(LiveStopTimeInfo {
                 stop_id: stu.stop_id().to_owned(),
-                stop_sequence: stu.stop_sequence?.into(),
+                stop_sequence: stu.stop_sequence?,
                 arrival_time: stu.arrival.as_ref().and_then(|a| a.time),
-                arrival_delay: stu.arrival.as_ref().and_then(|a| a.delay.map(Into::into)),
+                arrival_delay: stu.arrival.as_ref().and_then(|a| a.delay),
             })
         })
         .collect()
@@ -136,7 +136,7 @@ fn live_stop_times(update: &TripUpdate) -> Vec<LiveStopTimeInfo> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct EstimatedArrival {
     time: i64,
-    delay: i64,
+    delay: i32,
 }
 
 /// The located next stop replaced the feed next stop. The feed updates before
@@ -144,7 +144,7 @@ struct EstimatedArrival {
 /// takes their place, so that later stops use its delay.
 #[derive(Debug)]
 struct ReplacedStopTimes {
-    from_sequence: u64,
+    from_sequence: u32,
     estimate: Option<LiveStopTimeInfo>,
 }
 
@@ -213,8 +213,7 @@ impl VehicleUpdate<'_> {
         match next {
             NextStop::Feed(update) => {
                 vehicle.next_stop_id = Some(update.stop_id().to_owned());
-                vehicle.next_stop_arrival_delay =
-                    update.arrival.as_ref().and_then(|a| a.delay.map(i64::from));
+                vehicle.next_stop_arrival_delay = update.arrival.as_ref().and_then(|a| a.delay);
                 vehicle.next_stop_arrival_time = update.arrival.as_ref().and_then(|a| a.time);
             }
             NextStop::Located(stop) => {
@@ -224,16 +223,16 @@ impl VehicleUpdate<'_> {
             }
         }
         let sequence = next.stop_sequence()?;
-        vehicle.next_stop_sequence = Some(sequence.into());
+        vehicle.next_stop_sequence = Some(sequence);
 
         let feed_sequence = feed_next.and_then(|update| update.stop_sequence);
         feed_sequence
             .is_none_or(|feed| feed < sequence)
             .then(|| ReplacedStopTimes {
-                from_sequence: sequence.into(),
+                from_sequence: sequence,
                 estimate: estimate.map(|estimate| LiveStopTimeInfo {
                     stop_id: vehicle.next_stop_id.clone().unwrap_or_default(),
-                    stop_sequence: sequence.into(),
+                    stop_sequence: sequence,
                     arrival_time: Some(estimate.time),
                     arrival_delay: Some(estimate.delay),
                 }),
@@ -379,7 +378,11 @@ impl VehicleUpdate<'_> {
         let remaining = stop_offset.checked_sub(scheduled_here)?.max(0);
         let time = observed.checked_add(remaining)?;
         let delay = time.checked_sub(base.checked_add(stop_offset)?)?;
-        Some(EstimatedArrival { time, delay })
+        Some(EstimatedArrival {
+            time,
+            // `MAX_LOCATED_DELAY_SECS` rejects a delay that is out of range.
+            delay: i32::try_from(delay).unwrap_or(i32::MAX),
+        })
     }
 
     /// The service-day midnight of the trip, from its feed updates.
@@ -530,7 +533,7 @@ mod tests {
         )
     }
 
-    fn next_stop(live: &LiveVehicles) -> (Option<u64>, Option<i64>, Option<i64>) {
+    fn next_stop(live: &LiveVehicles) -> (Option<u32>, Option<i64>, Option<i32>) {
         let vehicle = &live.vehicles[0];
         (
             vehicle.next_stop_sequence,
@@ -539,7 +542,7 @@ mod tests {
         )
     }
 
-    fn stop_times(live: &LiveVehicles) -> Vec<(u64, Option<i64>, Option<i64>)> {
+    fn stop_times(live: &LiveVehicles) -> Vec<(u32, Option<i64>, Option<i32>)> {
         live.stop_times[TRIP_ID]
             .iter()
             .map(|time| (time.stop_sequence, time.arrival_time, time.arrival_delay))
@@ -592,7 +595,7 @@ mod tests {
         let now = BASE_MIDNIGHT + 200;
         let live = run(1_015.0, now, &[(2, 900)]);
 
-        let estimate = (3, Some(now), Some(now - BASE_MIDNIGHT - 120));
+        let estimate = (3, Some(now), Some(80));
         assert_eq!(next_stop(&live), (Some(estimate.0), estimate.1, estimate.2));
         assert_eq!(stop_times(&live), vec![estimate]);
     }

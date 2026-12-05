@@ -1,13 +1,19 @@
-import type { V1Message } from "@/app/entity/v1/message";
+import { apiFetchMessage } from "@/app/entity/v1/api";
+import { hasValidPosition, toLngLat } from "@/app/entity/v1/coordinate";
 import {
-  apiFetch,
-  tripInfoResponseSchema,
-  tripStopTimesResponseSchema,
-  stopArrivalsResponseSchema,
-  stopTripsResponseSchema,
-  stopDeparturesResponseSchema,
+  dateFromUnix,
+  toDeparture,
+  toStopArrivalTime,
   type Departure,
-} from "@/app/entity/v1/api";
+} from "@/app/entity/v1/schedule";
+import {
+  StopDeparturesSchema,
+  StopTripsSchema,
+  TripInfoSchema,
+  type GbfsStation,
+  type TripStopTime,
+  type Vehicle,
+} from "@/gen/zet/v1/api_pb";
 import { VehicleV1 } from "@/app/entity/v1/vehicle";
 import { StopV1 } from "@/app/entity/v1/stop";
 import { GbfsStationV1 } from "@/app/entity/v1/gbfs-station";
@@ -20,7 +26,11 @@ import {
   updateMaxBounds,
 } from "@/store";
 import type { StopsUpdateResponse } from "@/app/entity/shared";
-import { buildRouteDisplayedStops, patchTripStopTimesFromVehicle } from "@/app/trip-stop-times";
+import {
+  buildRouteDisplayedStops,
+  patchTripStopTimesFromVehicle,
+  type TripStopTimeEntry,
+} from "@/app/trip-stop-times";
 import { stopDeparturesEnabled } from "@/feature-flags-store";
 import { createMoveIntervalState, observeVehiclePositions } from "@/app/vehicle-move-interval";
 import { toast } from "sonner";
@@ -69,96 +79,92 @@ export function handleStopsUpdate(response: StopsUpdateResponse) {
 
 const moveIntervalState = createMoveIntervalState();
 
-export function processMessage(message: V1Message) {
-  if (typeof message.d === "object" && "vehicles" in message.d) {
-    const currentMap = useStore.getState().vehicles;
-    const locationPairs: VehicleLocationPair[] = [];
+export function handleVehicles(vehicles: Vehicle[]) {
+  const currentMap = useStore.getState().vehicles;
+  const locationPairs: VehicleLocationPair[] = [];
 
-    let minLat = 89.5;
-    let maxLat = -89.5;
-    let minLng = 89.5;
-    let maxLng = -89.5;
+  let minLat = 89.5;
+  let maxLat = -89.5;
+  let minLng = 89.5;
+  let maxLng = -89.5;
 
-    const newMap = new Map<string, VehicleV1>();
+  const newMap = new Map<string, VehicleV1>();
 
-    for (const data of message.d.vehicles) {
-      const vehicle = new VehicleV1(data);
-      const key = vehicle.getMapId();
+  for (const data of vehicles) {
+    const vehicle = new VehicleV1(data);
+    const key = vehicle.getMapId();
 
-      const prev = currentMap.get(key) ?? vehicle;
-      if (prev.prevLat !== null && prev.prevLng !== null) {
-        const isBus = vehicle.routeId.length > 2;
-        locationPairs.push({
-          from: [prev.prevLng, prev.prevLat],
-          to: [vehicle.lng, vehicle.lat],
-          color: isBus ? "#00f" : "#f00",
-          vehicleType: isBus ? "bus" : "tram",
-        });
-      }
-
-      newMap.set(key, vehicle);
-
-      minLat = Math.min(minLat, vehicle.lat);
-      maxLat = Math.max(maxLat, vehicle.lat);
-      minLng = Math.min(minLng, vehicle.lng);
-      maxLng = Math.max(maxLng, vehicle.lng);
+    const prev = currentMap.get(key) ?? vehicle;
+    if (prev.prevLat !== null && prev.prevLng !== null) {
+      const isBus = vehicle.routeId.length > 2;
+      locationPairs.push({
+        from: [prev.prevLng, prev.prevLat],
+        to: [vehicle.lng, vehicle.lat],
+        color: isBus ? "#00f" : "#f00",
+        vehicleType: isBus ? "bus" : "tram",
+      });
     }
 
-    const state = useStore.getState();
-    const selection = state.selection;
-    let vehicleSelection = state.vehicleSelection;
+    newMap.set(key, vehicle);
 
-    if (selection?.type === "vehicle" && vehicleSelection) {
-      const vehicle = newMap.get(vehicleMapKey(selection.id));
-      if (vehicle && vehicle.tripId === selection.tripId) {
-        const patched = patchTripStopTimesFromVehicle(
-          vehicleSelection.tripStopTimes,
-          vehicle.nextStopSequence,
-          vehicle.nextStopArrivalTime,
-        );
-        if (patched !== vehicleSelection.tripStopTimes) {
-          vehicleSelection = { ...vehicleSelection, tripStopTimes: patched };
-        }
+    minLat = Math.min(minLat, vehicle.lat);
+    maxLat = Math.max(maxLat, vehicle.lat);
+    minLng = Math.min(minLng, vehicle.lng);
+    maxLng = Math.max(maxLng, vehicle.lng);
+  }
+
+  const state = useStore.getState();
+  const selection = state.selection;
+  let vehicleSelection = state.vehicleSelection;
+
+  if (selection?.type === "vehicle" && vehicleSelection) {
+    const vehicle = newMap.get(vehicleMapKey(selection.id));
+    if (vehicle && vehicle.tripId === selection.tripId) {
+      const patched = patchTripStopTimesFromVehicle(
+        vehicleSelection.tripStopTimes,
+        vehicle.nextStopSequence,
+        vehicle.nextStopArrivalTime,
+      );
+      if (patched !== vehicleSelection.tripStopTimes) {
+        vehicleSelection = { ...vehicleSelection, tripStopTimes: patched };
       }
     }
+  }
 
-    const vehicleMoveIntervals = observeVehiclePositions(
-      moveIntervalState,
-      Array.from(newMap.values(), (v) => ({ id: v.id, lat: v.lat, lng: v.lng })),
-      performance.now(),
-    );
+  const vehicleMoveIntervals = observeVehiclePositions(
+    moveIntervalState,
+    Array.from(newMap.values(), (v) => ({ id: v.id, lat: v.lat, lng: v.lng })),
+    performance.now(),
+  );
 
-    useStore.setState({
-      vehicles: newMap,
-      vehicleMoveIntervals,
-      vehicleBounds: [
-        [minLng, minLat],
-        [maxLng, maxLat],
-      ],
-      deltaMoveLines: locationPairs,
-      ...(vehicleSelection !== state.vehicleSelection ? { vehicleSelection } : {}),
-    });
-    updateMaxBounds();
+  useStore.setState({
+    vehicles: newMap,
+    vehicleMoveIntervals,
+    vehicleBounds: [
+      [minLng, minLat],
+      [maxLng, maxLat],
+    ],
+    deltaMoveLines: locationPairs,
+    ...(vehicleSelection !== state.vehicleSelection ? { vehicleSelection } : {}),
+  });
+  updateMaxBounds();
 
-    const now = Date.now();
-    const sel = useStore.getState().selection;
+  const now = Date.now();
+  const sel = useStore.getState().selection;
 
-    if (sel?.type === "stop" && stopDeparturesEnabled()) {
-      if (now - lastStopDeparturesRefresh >= STOP_DEPARTURES_REFRESH_INTERVAL) {
-        lastStopDeparturesRefresh = now;
-        void refreshStopDepartures(sel.ids);
-      }
-    } else if (now - lastStopTimesRefresh >= STOP_TIMES_REFRESH_INTERVAL) {
-      lastStopTimesRefresh = now;
-
-      if (sel?.type === "vehicle" && sel.tripId) {
-        void refreshTripStopTimes(sel.tripId);
-      } else if (sel?.type === "stop") {
-        void refreshStopArrivalTimes(sel.ids);
-      }
+  if (sel?.type === "stop" && stopDeparturesEnabled()) {
+    if (now - lastStopDeparturesRefresh >= STOP_DEPARTURES_REFRESH_INTERVAL) {
+      lastStopDeparturesRefresh = now;
+      void refreshStopDepartures(sel.ids);
     }
-  } else if (typeof message.d === "object" && "gbfsStations" in message.d) {
-    handleGbfsStations(message.d.gbfsStations as (string | number)[][]);
+  } else if (now - lastStopTimesRefresh >= STOP_TIMES_REFRESH_INTERVAL) {
+    lastStopTimesRefresh = now;
+
+    if (sel?.type === "vehicle" && sel.tripId) {
+      void refreshTripStopTimes(sel.tripId);
+    } else if (sel?.type === "stop") {
+      void refreshStopArrivalTimes(sel.ids);
+    }
   }
 }
 
@@ -192,10 +198,10 @@ function recomputeGbfsBounds(
   ];
 }
 
-function handleGbfsStations(raw: (string | number)[][]) {
+export function handleGbfsStations(stations: GbfsStation[]) {
   const newMap = new Map<string, GbfsStationV1>();
-  for (const row of raw) {
-    const station = GbfsStationV1.fromSimple(row);
+  for (const data of stations) {
+    const station = new GbfsStationV1(data);
     newMap.set(station.getMapId(), station);
   }
 
@@ -204,6 +210,10 @@ function handleGbfsStations(raw: (string | number)[][]) {
     gbfsBounds: recomputeGbfsBounds(newMap),
   });
   updateMaxBounds();
+}
+
+function toTripStopTime({ stopId, stopSequence, arrivalTime }: TripStopTime): TripStopTimeEntry {
+  return { stopId, stopSequence, arrivalTime: arrivalTime ?? null };
 }
 
 let followingRouteAbort: AbortController | null = null;
@@ -220,9 +230,9 @@ export async function fetchFollowingRoute(tripId: string) {
     return sel?.type !== "vehicle" || sel.tripId !== tripId;
   };
 
-  const result = await apiFetch(
+  const result = await apiFetchMessage(
     `${API_URL}/v1/schedule/trip-info/${tripId}`,
-    tripInfoResponseSchema,
+    TripInfoSchema,
     { signal },
   );
 
@@ -260,17 +270,17 @@ export async function fetchFollowingRoute(tripId: string) {
     return;
   }
 
-  const shape = result.data;
+  const { path, partial } = result.data;
   const simpleStops = useStore.getState().simpleStops;
-  const tripStopTimes = shape.d.stopTimes;
+  const tripStopTimes = result.data.stopTimes.map(toTripStopTime);
 
   useStore.setState({
     displayedStops: buildRouteDisplayedStops(tripStopTimes, simpleStops),
   });
   patchVehicleSelection({
-    route: shape.d.route,
+    route: path.filter(hasValidPosition).map(toLngLat),
     tripStopTimes,
-    fetchError: shape.d.partial ? { key: "stops.tripPartialNotice" } : null,
+    fetchError: partial ? { key: "stops.tripPartialNotice" } : null,
   });
 }
 
@@ -292,9 +302,9 @@ async function refreshTripStopTimes(tripId: string) {
     return sel?.type !== "vehicle" || sel.tripId !== tripId;
   };
 
-  const result = await apiFetch(
+  const result = await apiFetchMessage(
     `${API_URL}/v1/schedule/trip-info/${tripId}`,
-    tripStopTimesResponseSchema,
+    TripInfoSchema,
     { signal },
   );
 
@@ -307,7 +317,7 @@ async function refreshTripStopTimes(tripId: string) {
     return;
   }
 
-  patchVehicleSelection({ tripStopTimes: result.data.d.stopTimes });
+  patchVehicleSelection({ tripStopTimes: result.data.stopTimes.map(toTripStopTime) });
 }
 
 async function refreshStopArrivalTimes(stopIds: string[]) {
@@ -325,9 +335,9 @@ async function refreshStopArrivalTimes(stopIds: string[]) {
     queryParams.append("stop", stopId);
   }
 
-  const result = await apiFetch(
+  const result = await apiFetchMessage(
     `${API_URL}/v1/schedule/stop-trips?${queryParams.toString()}`,
-    stopArrivalsResponseSchema,
+    StopTripsSchema,
     { signal },
   );
 
@@ -342,7 +352,10 @@ async function refreshStopArrivalTimes(stopIds: string[]) {
     return;
   }
 
-  patchStopSelection({ arrivalTimes: result.data.d.arrivalTimes, fetchError: null });
+  patchStopSelection({
+    arrivalTimes: result.data.arrivals.map(toStopArrivalTime),
+    fetchError: null,
+  });
 }
 
 let stopDeparturesAbort: AbortController | null = null;
@@ -358,9 +371,9 @@ async function loadStopDepartureBoards(stopIds: string[], signal: AbortSignal, s
   await Promise.all(
     stopIds.map(async (stopId) => {
       const queryParams = new URLSearchParams({ stop: stopId });
-      const result = await apiFetch(
+      const result = await apiFetchMessage(
         `${API_URL}/v1/schedule/stop-departures?${queryParams.toString()}`,
-        stopDeparturesResponseSchema,
+        StopDeparturesSchema,
         { signal },
       );
       if (signal.aborted || isStale()) return;
@@ -377,7 +390,8 @@ async function loadStopDepartureBoards(stopIds: string[], signal: AbortSignal, s
             ...(permanent ? { departures: null, scheduleEnd: null, lastUpdated: null } : {}),
           };
         }
-        const { departures, scheduleEnd } = result.data.d;
+        const { scheduleEnd } = result.data;
+        const departures = result.data.departures.map(toDeparture);
         return {
           ...board,
           departures,
@@ -387,7 +401,7 @@ async function loadStopDepartureBoards(stopIds: string[], signal: AbortSignal, s
           routes: [...new Set([...board.routes, ...departures.map((d) => d.routeId)])].sort(
             (a, b) => a.localeCompare(b, undefined, { numeric: true }),
           ),
-          scheduleEnd: scheduleEnd === null ? null : new Date(scheduleEnd * 1000),
+          scheduleEnd: scheduleEnd === undefined ? null : dateFromUnix(scheduleEnd),
           lastUpdated: Date.now(),
           fetchError: null,
         };
@@ -443,9 +457,9 @@ export async function fetchStopTrips(stopIds: string[]) {
     queryParams.append("stop", stopId);
   }
 
-  const result = await apiFetch(
+  const result = await apiFetchMessage(
     `${API_URL}/v1/schedule/stop-trips?${queryParams.toString()}`,
-    stopTripsResponseSchema,
+    StopTripsSchema,
     { signal },
   );
 
@@ -460,7 +474,7 @@ export async function fetchStopTrips(stopIds: string[]) {
     return;
   }
 
-  const tripIds = result.data.d.stopTrips;
+  const { tripIds } = result.data;
   const vehicles = useStore.getState().vehicles;
   const routes = new Set<string>();
   for (const v of vehicles.values()) {
@@ -478,7 +492,7 @@ export async function fetchStopTrips(stopIds: string[]) {
   patchStopSelection({
     tripIds: new Set(tripIds),
     routes: sortedRoutes,
-    arrivalTimes: result.data.d.arrivalTimes,
+    arrivalTimes: result.data.arrivals.map(toStopArrivalTime),
     fetchError: null,
   });
 }

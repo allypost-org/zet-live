@@ -1,6 +1,5 @@
 use std::{
     collections::{HashMap, HashSet},
-    hash::{Hash, Hasher},
     sync::{
         Arc, LazyLock, OnceLock,
         atomic::{AtomicI64, AtomicU64, Ordering},
@@ -8,10 +7,9 @@ use std::{
     time::{Instant, SystemTime},
 };
 
-use _entity::gbfs::GbfsStation;
+use _entity::{gbfs::GbfsStation, map_stop::MapStop};
 use axum::{
     Router,
-    body::Bytes,
     extract::DefaultBodyLimit,
     routing::{delete, get, post},
 };
@@ -21,11 +19,12 @@ use tracing::{error, trace};
 use self::{
     live_vehicles::{FeedContext, LiveVehicles, PreviousPosition},
     vehicle_tracker::VehicleTracker,
+    ws::message::{Broadcast, Frame},
 };
 use crate::{
     admin::settings::GlobalNotice,
     database::Database,
-    entity::util::{mixed_value::MixedValue, versioned::Versioned},
+    entity::util::to_f32,
     proto::{
         gbfs::fetcher::wait_for_gbfs_update,
         gtfs_realtime::{data::transit_realtime::FeedMessage, feed::subscribe_feed},
@@ -65,7 +64,8 @@ pub fn create_v1_router() -> Router {
         .route("/version", get(app::get_version))
         .route("/vehicles", get(vehicles::get_all))
         .route("/feed", get(feed::get_feed))
-        .route("/ws", get(ws::websocket_handler))
+        .route("/ws", get(ws::cbor_handler))
+        .route("/ws/protobuf", get(ws::protobuf_handler))
         .route("/gbfs/stations", get(gbfs::get_stations))
         .route("/capabilities", get(capabilities::get_capabilities))
         .route("/auth/{provider}/start", get(auth::start))
@@ -121,7 +121,8 @@ pub fn create_v1_router() -> Router {
         .with_state(app_state)
 }
 
-type InitialStateData = prost::bytes::Bytes;
+/// `None` until the first broadcast of the entry.
+type InitialStateData = Option<Frame>;
 type InitialStateEntry = RwLock<InitialStateData>;
 pub struct InitialState {
     vehicles: InitialStateEntry,
@@ -134,11 +135,11 @@ pub struct InitialState {
 impl InitialState {
     pub fn new() -> Self {
         Self {
-            vehicles: RwLock::new(Bytes::new()),
-            active_stops: RwLock::new(Bytes::new()),
-            notices: RwLock::new(Bytes::new()),
-            gbfs_stations: RwLock::new(Bytes::new()),
-            simple_stops: RwLock::new(Bytes::new()),
+            vehicles: RwLock::new(None),
+            active_stops: RwLock::new(None),
+            notices: RwLock::new(None),
+            gbfs_stations: RwLock::new(None),
+            simple_stops: RwLock::new(None),
         }
     }
 
@@ -146,40 +147,40 @@ impl InitialState {
         self.vehicles.read().await
     }
 
-    pub async fn update_vehicles(&self, vehicles: InitialStateData) {
-        *self.vehicles.write().await = vehicles;
+    pub async fn update_vehicles(&self, vehicles: Frame) {
+        *self.vehicles.write().await = Some(vehicles);
     }
 
     pub async fn active_stops(&self) -> tokio::sync::RwLockReadGuard<'_, InitialStateData> {
         self.active_stops.read().await
     }
 
-    pub async fn update_active_stops(&self, active_stops: InitialStateData) {
-        *self.active_stops.write().await = active_stops;
+    pub async fn update_active_stops(&self, active_stops: Frame) {
+        *self.active_stops.write().await = Some(active_stops);
     }
 
     pub async fn notices(&self) -> tokio::sync::RwLockReadGuard<'_, InitialStateData> {
         self.notices.read().await
     }
 
-    pub async fn update_notices(&self, notices: InitialStateData) {
-        *self.notices.write().await = notices;
+    pub async fn update_notices(&self, notices: Frame) {
+        *self.notices.write().await = Some(notices);
     }
 
     pub async fn gbfs_stations(&self) -> tokio::sync::RwLockReadGuard<'_, InitialStateData> {
         self.gbfs_stations.read().await
     }
 
-    pub async fn update_gbfs_stations(&self, gbfs_stations: InitialStateData) {
-        *self.gbfs_stations.write().await = gbfs_stations;
+    pub async fn update_gbfs_stations(&self, gbfs_stations: Frame) {
+        *self.gbfs_stations.write().await = Some(gbfs_stations);
     }
 
     pub async fn simple_stops(&self) -> tokio::sync::RwLockReadGuard<'_, InitialStateData> {
         self.simple_stops.read().await
     }
 
-    pub async fn update_simple_stops(&self, simple_stops: InitialStateData) {
-        *self.simple_stops.write().await = simple_stops;
+    pub async fn update_simple_stops(&self, simple_stops: Frame) {
+        *self.simple_stops.write().await = Some(simple_stops);
     }
 }
 
@@ -188,24 +189,17 @@ pub static INITIAL_STATE: LazyLock<Arc<InitialState>> =
 
 static V1_APP_STATE: OnceLock<Arc<V1AppState>> = OnceLock::new();
 
-pub fn serialize_notices(notices: &[GlobalNotice]) -> Option<Vec<u8>> {
-    let versioned = Versioned::new(1, Broadcast::Notices(notices.to_vec()));
-    minicbor_serde::to_vec(&versioned).ok()
-}
-
 pub async fn broadcast_notices(notices: &[GlobalNotice]) {
-    let Some(bytes) = serialize_notices(notices) else {
+    let Ok(frame) = Broadcast::Notices(notices.to_vec()).into_frame() else {
         return;
     };
 
-    let bytes = Bytes::from(bytes);
-
     // Stored even when empty: an emptied notice list is a real state that a
     // connection recovering from lag has to be told about.
-    INITIAL_STATE.update_notices(bytes.clone()).await;
+    INITIAL_STATE.update_notices(frame.clone()).await;
 
     if let Some(state) = V1_APP_STATE.get() {
-        state.send_transmission(Transmission::BroadcastToAll(bytes));
+        state.send_transmission(Transmission::BroadcastToAll(frame));
     }
 }
 
@@ -257,40 +251,26 @@ async fn broadcast_gbfs_snapshot(app_state: &Arc<V1AppState>) {
 
     trace!(stations = stations.len(), "Building GBFS snapshot");
 
-    let stations_simple = stations
-        .iter()
-        .map(GbfsStation::to_simple)
-        .collect::<Vec<_>>();
-
-    let stations_bytes =
-        match minicbor_serde::to_vec(Versioned::new(1, Broadcast::GbfsStations(stations_simple))) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                error!(?e, "Failed to serialize GBFS stations");
-                return;
-            }
-        };
-
-    let hash = {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        stations_bytes.hash(&mut hasher);
-        hasher.finish()
+    let frame = match Broadcast::GbfsStations(stations).into_frame() {
+        Ok(frame) => frame,
+        Err(e) => {
+            error!(?e, "Failed to serialize GBFS stations");
+            return;
+        }
     };
+
+    let hash = frame.content_hash();
     if hash == LAST_GBFS_HASH.swap(hash, Ordering::Relaxed) {
         trace!("GBFS snapshot unchanged, skipping broadcast");
         return;
     }
 
-    let stations_bytes = Bytes::from(stations_bytes);
+    INITIAL_STATE.update_gbfs_stations(frame.clone()).await;
 
-    INITIAL_STATE
-        .update_gbfs_stations(stations_bytes.clone())
-        .await;
-
-    app_state.send_transmission(Transmission::BroadcastToAll(stations_bytes));
+    app_state.send_transmission(Transmission::BroadcastToAll(frame));
 }
 
-async fn broadcast_simple_stops(app_state: &Arc<V1AppState>, stops: Vec<Vec<MixedValue>>) {
+async fn broadcast_simple_stops(app_state: &Arc<V1AppState>, stops: Vec<MapStop>) {
     let now = now_millis();
     if !stops.is_empty()
         && now.wrapping_sub(LAST_SIMPLE_STOPS_BROADCAST_MS.load(Ordering::Relaxed))
@@ -299,30 +279,24 @@ async fn broadcast_simple_stops(app_state: &Arc<V1AppState>, stops: Vec<Vec<Mixe
         return;
     }
 
-    let bytes = match minicbor_serde::to_vec(Versioned::new(1, Broadcast::SimpleStops(stops))) {
-        Ok(bytes) => bytes,
+    let frame = match Broadcast::SimpleStops(stops).into_frame() {
+        Ok(frame) => frame,
         Err(e) => {
             error!(?e, "Failed to serialize simple stops");
             return;
         }
     };
 
-    let hash = {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        bytes.hash(&mut hasher);
-        hasher.finish()
-    };
+    let hash = frame.content_hash();
     if hash == LAST_SIMPLE_STOPS_HASH.swap(hash, Ordering::Relaxed) {
         trace!("Simple stops unchanged, skipping broadcast");
         return;
     }
 
     LAST_SIMPLE_STOPS_BROADCAST_MS.store(now, Ordering::Relaxed);
-    let bytes = Bytes::from(bytes);
+    INITIAL_STATE.update_simple_stops(frame.clone()).await;
 
-    INITIAL_STATE.update_simple_stops(bytes.clone()).await;
-
-    app_state.send_transmission(Transmission::BroadcastToAll(bytes));
+    app_state.send_transmission(Transmission::BroadcastToAll(frame));
 }
 
 async fn broadcast_active_stops(app_state: &Arc<V1AppState>, mut active_stop_ids: Vec<String>) {
@@ -336,31 +310,24 @@ async fn broadcast_active_stops(app_state: &Arc<V1AppState>, mut active_stop_ids
 
     active_stop_ids.sort_unstable();
 
-    let bytes =
-        match minicbor_serde::to_vec(Versioned::new(1, Broadcast::ActiveStops(active_stop_ids))) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                error!(?e, "Failed to serialize active stops");
-                return;
-            }
-        };
-
-    let hash = {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        bytes.hash(&mut hasher);
-        hasher.finish()
+    let frame = match Broadcast::ActiveStops(active_stop_ids).into_frame() {
+        Ok(frame) => frame,
+        Err(e) => {
+            error!(?e, "Failed to serialize active stops");
+            return;
+        }
     };
+
+    let hash = frame.content_hash();
     if hash == LAST_ACTIVE_STOPS_HASH.swap(hash, Ordering::Relaxed) {
         trace!("Active stops unchanged, skipping broadcast");
         return;
     }
 
     LAST_ACTIVE_STOPS_BROADCAST_MS.store(now, Ordering::Relaxed);
-    let bytes = Bytes::from(bytes);
+    INITIAL_STATE.update_active_stops(frame.clone()).await;
 
-    INITIAL_STATE.update_active_stops(bytes.clone()).await;
-
-    app_state.send_transmission(Transmission::BroadcastToAll(bytes));
+    app_state.send_transmission(Transmission::BroadcastToAll(frame));
 }
 
 pub async fn fetch_gbfs_stations() -> Result<Vec<GbfsStation>, sqlx::Error> {
@@ -391,17 +358,16 @@ pub async fn fetch_gbfs_stations() -> Result<Vec<GbfsStation>, sqlx::Error> {
             name: r.name,
             lat: r.lat,
             lon: r.lon,
-            num_bikes_available: r.num_bikes_available.map(i64::from),
-            num_docks_available: r.num_docks_available.map(i64::from),
+            num_bikes_available: r.num_bikes_available,
+            num_docks_available: r.num_docks_available,
             is_renting: r.is_renting.unwrap_or(false),
             is_returning: r.is_returning.unwrap_or(false),
-            capacity: r.capacity.map(i64::from),
+            capacity: r.capacity,
         })
         .collect())
 }
 
-pub static SIMPLE_STOPS: LazyLock<RwLock<Vec<Vec<MixedValue>>>> =
-    LazyLock::new(|| RwLock::new(Vec::new()));
+pub static SIMPLE_STOPS: LazyLock<RwLock<Vec<MapStop>>> = LazyLock::new(|| RwLock::new(Vec::new()));
 
 static LAST_GBFS_HASH: AtomicU64 = AtomicU64::new(0);
 static LAST_SIMPLE_STOPS_HASH: AtomicU64 = AtomicU64::new(0);
@@ -421,7 +387,7 @@ struct ActiveStopsCache {
     trip_keys: HashSet<String>,
     schedule_generation: u64,
     ids: Vec<String>,
-    simple: Vec<Vec<MixedValue>>,
+    simple: Vec<MapStop>,
     /// `None` when the last load failed, so that the next rebuild tries again.
     bearings: Option<Arc<HashMap<String, Bearing>>>,
 }
@@ -541,19 +507,17 @@ async fn process_feed(
                         let bearing = bearings
                             .as_ref()
                             .and_then(|bearings| bearings.get(&stop.stop_id))
-                            .map_or_else(MixedValue::null, |bearing| bearing.degrees().into());
-                        let parent_station = stop
-                            .parent_station
-                            .filter(|parent| !parent.is_empty())
-                            .map_or_else(MixedValue::null, MixedValue::from);
-                        Some(vec![
-                            stop.stop_id.into(),
-                            stop.stop_name?.into(),
-                            stop.latitude?.into(),
-                            stop.longitude?.into(),
+                            .map(|bearing| bearing.degrees());
+                        let parent_station =
+                            stop.parent_station.filter(|parent| !parent.is_empty());
+                        Some(MapStop {
+                            id: stop.stop_id,
+                            name: stop.stop_name?,
+                            latitude: to_f32(stop.latitude?),
+                            longitude: to_f32(stop.longitude?),
                             parent_station,
                             bearing,
-                        ])
+                        })
                     })
                     .collect();
                 *active_stops_cache = Some(ActiveStopsCache {
@@ -605,7 +569,7 @@ async fn process_feed(
                                 lat: r.latitude,
                                 lng: r.longitude,
                             },
-                            bearing: r.bearing,
+                            bearing: r.bearing.map(|b| Bearing::from_degrees(b).degrees()),
                         };
                         (r.vehicle_id, previous)
                     })
@@ -724,39 +688,24 @@ async fn process_feed(
         vehicle_tracker.progress = progress;
         trace!(took = ?stmts_start.elapsed(), "Updated vehicles");
 
-        let vehicles = tokio::task::spawn_blocking(move || {
-            let simple_vehicles_feed = vehicles
-                .iter()
-                .map(_entity::vehicle::Vehicle::to_simple)
-                .collect::<Vec<_>>();
+        let frame =
+            tokio::task::spawn_blocking(move || Broadcast::Vehicles(vehicles).into_frame()).await;
 
-            let vehicles = Versioned::new(1, Broadcast::Vehicles(simple_vehicles_feed));
-
-            minicbor_serde::to_vec(&vehicles)
-        })
-        .await;
-
-        let vehicles = match vehicles {
-            Ok(vehicles) => vehicles,
+        let frame = match frame {
+            Ok(Ok(frame)) => frame,
+            Ok(Err(e)) => {
+                error!(?e, "Error serializing vehicles");
+                return;
+            }
             Err(e) => {
                 error!(?e, "Error joining thread");
                 return;
             }
         };
 
-        let vehicles = match vehicles {
-            Ok(vehicles) => vehicles,
-            Err(e) => {
-                error!(?e, "Error serializing vehicles");
-                return;
-            }
-        };
+        INITIAL_STATE.update_vehicles(frame.clone()).await;
 
-        let vehicles = Bytes::from(vehicles);
-
-        INITIAL_STATE.update_vehicles(vehicles.clone()).await;
-
-        vehicles_app_state.send_transmission(Transmission::BroadcastToAll(vehicles));
+        vehicles_app_state.send_transmission(Transmission::BroadcastToAll(frame));
     };
     tokio::join!(active_stops_task, vehicles_task);
 }
@@ -780,11 +729,9 @@ impl V1AppState {
 
     pub fn send_transmission(&self, transmission: Transmission) {
         match &transmission {
-            Transmission::BroadcastToAll(bytes) => {
-                trace!(len = bytes.len(), "Sending broadcast");
-            }
-            Transmission::UserNotice { user_id, bytes } => {
-                trace!(%user_id, len = bytes.len(), "Sending per-account notice");
+            Transmission::BroadcastToAll(_) => trace!("Sending broadcast"),
+            Transmission::UserNotice { user_id, .. } => {
+                trace!(%user_id, "Sending per-account notice");
             }
         }
 
@@ -796,67 +743,35 @@ impl V1AppState {
     }
 }
 
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Broadcast {
-    Vehicles(Vec<Vec<MixedValue>>),
-    ActiveStops(Vec<String>),
-    Notices(Vec<GlobalNotice>),
-    /// Per-account notices (full replacement of that account's notice set).
-    UserNotices(Vec<GlobalNotice>),
-    Toast(ToastData),
-    GbfsStations(Vec<Vec<MixedValue>>),
-    SimpleStops(Vec<Vec<MixedValue>>),
-    /// The connection's full feature-flag set (only enabled flags, mapped to
-    /// `true`). Whole-map replacement.
-    FeatureFlags(std::collections::HashMap<String, bool>),
-}
-
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToastData {
-    pub message: String,
-    #[serde(rename = "type")]
-    pub toast_type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duration: Option<u32>,
-}
-
 pub enum Transmission {
-    BroadcastToAll(Bytes),
+    BroadcastToAll(Frame),
     /// Per-account notice(s) for `user_id` (broadcast to all connection tasks,
-    /// each filters by its own user). `bytes` is a serialized `Broadcast::UserNotices`.
+    /// each filters by its own user). `frame` is a `Broadcast::UserNotices`.
     UserNotice {
         user_id: String,
-        bytes: Bytes,
+        frame: Frame,
     },
 }
 
 /// Push a per-account notice update to a single account's connections.
 pub fn send_user_notice(user_id: &str, notices: &[GlobalNotice]) {
-    let versioned = Versioned::new(1, Broadcast::UserNotices(notices.to_vec()));
-    let Ok(bytes) = minicbor_serde::to_vec(&versioned) else {
+    let Ok(frame) = Broadcast::UserNotices(notices.to_vec()).into_frame() else {
         return;
     };
     if let Some(state) = V1_APP_STATE.get() {
         state.send_transmission(Transmission::UserNotice {
             user_id: user_id.to_string(),
-            bytes: Bytes::from(bytes),
+            frame,
         });
     }
 }
 
 /// Notify a specific session's WS connection that it was force-expired/revoked.
-/// Only the connection whose `session_id` matches receives the message. Sent as
-/// a JSON text frame (not CBOR binary) so it bypasses the worker's CBOR
-/// pipeline and is handled directly by the main-thread WS handler.
+/// Only the connection whose `session_id` matches receives the message.
 pub fn notify_session_revoked(user_id: &str, session_id: &str) {
-    let text = r#"{"v":1,"d":{"sessionRevoked":true}}"#.to_string();
-
     admin_notifications::ADMIN_NOTIFICATION_TX
         .send(std::sync::Arc::new(
             admin_notifications::AdminNotification::SessionRevoked {
-                text,
                 user_id: user_id.to_string(),
                 session_id: session_id.to_string(),
             },

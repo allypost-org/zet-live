@@ -12,7 +12,7 @@ install:
       just install; \
     fi \
 
-build: _check-install
+build: proto
     bun run build
 
 build-watch:
@@ -21,14 +21,16 @@ build-watch:
         --restart \
         --debounce '500ms' \
         --stop-signal 'kill' \
+        --watch . \
+        --watch ../backend/protobuf/zet \
         -- \
           just build
 
-dev: _check-install
+dev: proto
     bun run dev
 
 [parallel]
-check: type-check lint-check fmt-check
+check: type-check lint-check fmt-check proto-check
 
 fix: fmt lint
 
@@ -47,6 +49,37 @@ fmt-check:
 type-check:
     bun run --bun tsc --noEmit
     bun run --bun tsc --noEmit -p src/sw
+
+# Generate the API types from the backend protobuf definitions. Requires protoc.
+proto: _check-install
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$(mktemp -d)"
+    trap 'rm -rf "$out"' EXIT
+    just _proto-generate "$out"
+    # Do not rewrite unchanged files. `build-watch` would start another build.
+    if ! diff -r src/gen "$out" >/dev/null 2>&1; then
+      rm -rf src/gen
+      mkdir src/gen
+      cp -r "$out/." src/gen
+    fi
+
+# Check that the committed API types match the protobuf definitions.
+proto-check: _check-install
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$(mktemp -d)"
+    trap 'rm -rf "$out"' EXIT
+    just _proto-generate "$out"
+    diff -r src/gen "$out" || { echo "API types are out of date; run: just proto" >&2; exit 1; }
+
+@_proto-generate out:
+    protoc \
+      --plugin=node_modules/.bin/protoc-gen-es \
+      --proto_path=../backend/protobuf \
+      --es_out="{{ out }}" \
+      --es_opt=target=ts \
+      ../backend/protobuf/zet/v1/*.proto
 
 preview: build
     bun run preview

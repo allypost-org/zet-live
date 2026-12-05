@@ -1,4 +1,4 @@
-import type { Departure } from "@/app/entity/v1/api";
+import type { Departure } from "@/app/entity/v1/schedule";
 import { useT } from "@/i18n";
 import type { TFn } from "@/i18n";
 import { useNow } from "@/hooks/use-now";

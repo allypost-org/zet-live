@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package zet.v1;
+
+import "zet/v1/api.proto";
+
+// Messages of the WebSocket at `/api/v1/ws/protobuf`. Each binary frame holds
+// one message.
+
+// Each list replaces the previous list of the same kind.
+message ServerMessage {
+  oneof message {
+    VehicleList vehicles = 1;
+    GbfsStationList gbfs_stations = 2;
+    MapStopList map_stops = 3;
+    ActiveStops active_stops = 4;
+    NoticeList notices = 5;
+    // Notices for the account that is signed in on this connection.
+    NoticeList account_notices = 6;
+    Toast toast = 7;
+    FeatureFlags feature_flags = 8;
+    SessionRevoked session_revoked = 9;
+  }
+}
+
+// The stops of the trips that are live now.
+message ActiveStops {
+  repeated string stop_ids = 1;
+}
+
+message NoticeList {
+  repeated Notice notices = 1;
+}
+
+message Notice {
+  string id = 1;
+  string text = 2;
+  NoticeSeverity severity = 3;
+}
+
+enum NoticeSeverity {
+  NOTICE_SEVERITY_INFO = 0;
+  NOTICE_SEVERITY_WARNING = 1;
+  NOTICE_SEVERITY_ERROR = 2;
+}
+
+message Toast {
+  string message = 1;
+  ToastType type = 2;
+  // Milliseconds.
+  optional uint32 duration = 3;
+}
+
+enum ToastType {
+  TOAST_TYPE_INFO = 0;
+  TOAST_TYPE_SUCCESS = 1;
+  TOAST_TYPE_WARNING = 2;
+  TOAST_TYPE_ERROR = 3;
+}
+
+message FeatureFlags {
+  // Keys of the flags that are enabled for this connection.
+  repeated string enabled = 1;
+}
+
+// The session of this connection is no longer valid.
+message SessionRevoked {}
+
+message ClientMessage {
+  oneof message {
+    Authenticate authenticate = 1;
+  }
+}
+
+message Authenticate {
+  // Absent to sign out.
+  optional string session_token = 1;
+}

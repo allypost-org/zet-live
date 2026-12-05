@@ -7,7 +7,7 @@ use super::TripStopTime;
 #[derive(Debug, Clone)]
 pub struct ScheduledStop {
     pub stop_id: String,
-    pub stop_sequence: i64,
+    pub stop_sequence: i32,
     pub stop_name: String,
     pub arrival_time_seconds: Option<i64>,
     pub latitude: Option<f64>,
@@ -16,14 +16,14 @@ pub struct ScheduledStop {
 
 #[derive(Debug, Clone)]
 pub struct LiveStopTime {
-    pub stop_sequence: i64,
+    pub stop_sequence: i32,
     pub arrival_time: Option<i64>,
     pub arrival_delay: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct LiveVehicleAnchor {
-    pub next_stop_sequence: i64,
+    pub next_stop_sequence: i32,
     pub next_stop_arrival_time: Option<i64>,
 }
 
@@ -70,7 +70,7 @@ pub fn predict_trip_stop_times(
     global_base_midnight: i64,
     trip_id: &str,
 ) -> Vec<TripStopTime> {
-    let schedule_offsets: BTreeMap<i64, i64> = scheduled
+    let schedule_offsets: BTreeMap<i32, i64> = scheduled
         .iter()
         .filter_map(|s| Some((s.stop_sequence, s.arrival_time_seconds?)))
         .collect();
@@ -186,7 +186,7 @@ fn clamp_non_monotonic(stop_times: &mut [TripStopTime], trip_id: &str) {
 
 fn apply_vehicle_anchor(
     stop_times: &mut [TripStopTime],
-    schedule_offsets: &BTreeMap<i64, i64>,
+    schedule_offsets: &BTreeMap<i32, i64>,
     vehicle: LiveVehicleAnchor,
     now: i64,
 ) {
@@ -212,7 +212,7 @@ fn apply_vehicle_anchor(
 
 /// Clear arrival times for stops the vehicle has already passed
 /// (`seq < next_seq`) and for predictions that are now stale (`t < now`).
-fn clear_passed_stops(stop_times: &mut [TripStopTime], next_seq: i64, now: i64) {
+fn clear_passed_stops(stop_times: &mut [TripStopTime], next_seq: i32, now: i64) {
     for st in stop_times {
         if st.stop_sequence < next_seq {
             st.arrival_time = None;
@@ -229,8 +229,8 @@ fn clear_passed_stops(stop_times: &mut [TripStopTime], next_seq: i64, now: i64) 
 /// stop as an anchor.
 fn interpolate_backward(
     stop_times: &mut [TripStopTime],
-    schedule_offsets: &BTreeMap<i64, i64>,
-    next_seq: i64,
+    schedule_offsets: &BTreeMap<i32, i64>,
+    next_seq: i32,
     now: i64,
 ) {
     let Some(first) = stop_times
@@ -270,10 +270,10 @@ fn interpolate_backward(
 /// Forward-propagate arrival times from the vehicle's own ETA (`fill_anchor`).
 fn propagate_forward(
     stop_times: &mut [TripStopTime],
-    schedule_offsets: &BTreeMap<i64, i64>,
+    schedule_offsets: &BTreeMap<i32, i64>,
     fill_anchor: i64,
     anchor_offset: i64,
-    next_seq: i64,
+    next_seq: i32,
     now: i64,
 ) {
     let mut last_time = fill_anchor;
@@ -304,7 +304,7 @@ fn propagate_forward(
 }
 
 /// Enforce monotonically non-decreasing arrival times from `next_seq` onward.
-fn enforce_monotonic(stop_times: &mut [TripStopTime], fill_anchor: i64, next_seq: i64) {
+fn enforce_monotonic(stop_times: &mut [TripStopTime], fill_anchor: i64, next_seq: i32) {
     let mut max_time = fill_anchor;
 
     for st in stop_times {

@@ -59,15 +59,22 @@ impl Metres {
 }
 
 /// Compass bearing in whole degrees: 0 is north, 90 is east. Range is `[0, 360)`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bearing(pub(super) f64);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bearing(pub(super) u16);
 
 impl Bearing {
-    pub fn from_vector(east: f64, north: f64) -> Self {
-        Self(east.atan2(north).to_degrees().rem_euclid(360.0).round() % 360.0)
+    /// Rounds any angle to a whole degree in range.
+    // The value is a whole number in `[0, 360)` before the cast.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn from_degrees(degrees: f64) -> Self {
+        Self((degrees.rem_euclid(360.0).round() % 360.0) as u16)
     }
 
-    pub const fn degrees(self) -> f64 {
+    pub fn from_vector(east: f64, north: f64) -> Self {
+        Self::from_degrees(east.atan2(north).to_degrees())
+    }
+
+    pub const fn degrees(self) -> u16 {
         self.0
     }
 }

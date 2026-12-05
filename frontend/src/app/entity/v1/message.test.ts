@@ -1,38 +1,37 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decode, encode } from "cbor2";
-import { v1MessageSchema } from "./message";
+import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import type { VehicleSchema } from "@/gen/zet/v1/api_pb";
+import { ServerMessageSchema } from "@/gen/zet/v1/websocket_pb";
+import { decodeServerMessage } from "./message";
 
-void test("decodes only valid vehicle paths before forwarding the frame", () => {
-  const vehicle = ["v", "1", "trip", 45.8, 16];
-  const row = [...vehicle, ...Array<null>(9).fill(null)];
-  const maxSize = Array<number>(512).fill(0);
-  const frame = encode({
-    v: 1,
-    d: {
-      vehicles: [
-        [...row, [16, 45.8, 16.1, 45.9]],
-        vehicle,
-        [...row, maxSize],
-        [...row, Array<number>(514).fill(0)],
-        [...row, [16, 45.8, 16.1]],
-        [...row, [16, Infinity]],
-        [...row, [16, 91]],
-      ],
-    },
-  });
-  const message = v1MessageSchema.parse(decode(frame));
+function decodeVehicles(vehicles: MessageInitShape<typeof VehicleSchema>[]) {
+  const frame = toBinary(
+    ServerMessageSchema,
+    create(ServerMessageSchema, { message: { case: "vehicles", value: { vehicles } } }),
+  );
+  const message = decodeServerMessage(frame);
+  assert(message.case === "vehicles");
+  return message.value.vehicles;
+}
 
-  assert("vehicles" in message.d);
-  const [valid, old, largest, ...invalid] = message.d.vehicles;
-  assert.deepEqual(valid?.path, [
-    [16, 45.8],
-    [16.1, 45.9],
+void test("removes vehicles and paths that have invalid positions", () => {
+  const valid = { longitude: 16, latitude: 45.5 };
+  const vehicles = decodeVehicles([
+    { id: "valid", ...valid, path: Array(256).fill(valid) },
+    { id: "long path", ...valid, path: Array(257).fill(valid) },
+    { id: "infinite path", ...valid, path: [valid, { longitude: 16, latitude: Infinity }] },
+    { id: "path out of range", ...valid, path: [{ longitude: 16, latitude: 91 }] },
+    { id: "not a number", longitude: NaN, latitude: 45.5 },
   ]);
-  assert.deepEqual(old?.path, []);
-  assert.equal(largest?.path.length, 256);
+
   assert.deepEqual(
-    invalid.map((vehicle) => vehicle.path),
-    [[], [], [], []],
+    vehicles.map((vehicle) => [vehicle.id, vehicle.path.length]),
+    [
+      ["valid", 256],
+      ["long path", 0],
+      ["infinite path", 0],
+      ["path out of range", 0],
+    ],
   );
 });

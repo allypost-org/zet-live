@@ -1,7 +1,8 @@
 use crate::{
-    entity::util::mixed_value::MixedValue,
+    entity::util::{mixed_value::MixedValue, to_f32},
     proto::{
-        gtfs_realtime::data::transit_realtime::VehiclePosition, gtfs_schedule::data::geo::LatLng,
+        gtfs_realtime::data::transit_realtime::VehiclePosition,
+        gtfs_schedule::data::geo::{Bearing, LatLng},
     },
 };
 
@@ -21,7 +22,7 @@ pub struct Vehicle {
     pub latitude: f64,
     pub longitude: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub bearing: Option<f64>,
+    pub bearing: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prev_latitude: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -29,9 +30,9 @@ pub struct Vehicle {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_stop_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_stop_sequence: Option<u64>,
+    pub next_stop_sequence: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_stop_arrival_delay: Option<i64>,
+    pub next_stop_arrival_delay: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_stop_arrival_time: Option<i64>,
     /// Shape points between the previous and the current position, in travel order.
@@ -45,22 +46,23 @@ impl Vehicle {
             self.id.clone().into(),
             self.route_id.clone().into(),
             self.trip_id.clone().into(),
-            self.latitude.into(),
-            self.longitude.into(),
+            to_f32(self.latitude).into(),
+            to_f32(self.longitude).into(),
             self.prev_latitude
-                .map_or(MixedValue::null(), MixedValue::F64),
+                .map_or(MixedValue::null(), |v| to_f32(v).into()),
             self.prev_longitude
-                .map_or(MixedValue::null(), MixedValue::F64),
+                .map_or(MixedValue::null(), |v| to_f32(v).into()),
             self.next_stop_id
                 .as_deref()
                 .map_or(MixedValue::null(), MixedValue::from),
             self.next_stop_sequence
-                .map_or(MixedValue::null(), MixedValue::U64),
+                .map_or(MixedValue::null(), MixedValue::U32),
             self.next_stop_arrival_delay
-                .map_or(MixedValue::null(), MixedValue::I64),
+                .map_or(MixedValue::null(), MixedValue::I32),
             self.next_stop_arrival_time
                 .map_or(MixedValue::null(), |v| MixedValue::U64(v.cast_unsigned())),
-            self.bearing.map_or(MixedValue::null(), MixedValue::F64),
+            self.bearing
+                .map_or(MixedValue::null(), |v| MixedValue::U32(v.into())),
             self.route_long_name
                 .as_deref()
                 .map_or(MixedValue::null(), MixedValue::from),
@@ -70,10 +72,10 @@ impl Vehicle {
             if self.path.is_empty() {
                 MixedValue::null()
             } else {
-                MixedValue::F64List(
+                MixedValue::F32List(
                     self.path
                         .iter()
-                        .flat_map(|point| [point.lng, point.lat])
+                        .flat_map(|point| [to_f32(point.lng), to_f32(point.lat)])
                         .collect(),
                 )
             },
@@ -113,7 +115,9 @@ impl TryFrom<&VehiclePosition> for Vehicle {
             trip_headsign: None,
             latitude: f64::from(position_info.latitude),
             longitude: f64::from(position_info.longitude),
-            bearing: position_info.bearing.map(f64::from),
+            bearing: position_info
+                .bearing
+                .map(|bearing| Bearing::from_degrees(bearing.into()).degrees()),
             prev_latitude: None,
             prev_longitude: None,
             next_stop_id: None,

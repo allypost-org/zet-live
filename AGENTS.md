@@ -32,7 +32,8 @@ Tests do not replace lint, formatting, type, or build checks. Use existing test 
 ### Pre-commit hook
 
 `hk.pkl` requires hk 2.5 or later. Install the hook with `hk install` unless your machine already has a global hk hook.
-Run `hk run pre-commit` to check the staged commit. Separate steps check diff whitespace, ASCII glyphs, and each affected component.
+Run `hk run pre-commit` to check the staged commit. Separate steps check diff whitespace, ASCII glyphs, API compatibility, and each affected component.
+The API compatibility step compares staged `backend/protobuf/zet/` files with the commit where the branch split from `main`. It rejects changes that break the binary format.
 Component checks use the full index snapshot: all tracked files as they would exist after the commit. Partly staged files use their staged content.
 Unstaged and untracked source files do not affect the checks. The hook does not fix, stage, or stash working files.
 The ASCII check rejects common typographic glyphs in added lines. It allows language-specific characters and leaves existing lines alone.

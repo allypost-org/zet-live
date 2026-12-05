@@ -1,4 +1,3 @@
-import type { V1Message } from "@/app/entity/v1/message";
 import type { StopsUpdateResponse, WorkerResponse } from "@/app/entity/shared";
 
 export type WorkerMessage =
@@ -39,4 +38,4 @@ export function terminateSharedWorker() {
   }
 }
 
-export type { V1Message, StopsUpdateResponse, WorkerResponse };
+export type { StopsUpdateResponse, WorkerResponse };

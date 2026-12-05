@@ -39,7 +39,17 @@ pub struct Trip {
     pub stop_ids: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize_repr, Deserialize_repr, sqlx::Type)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize_repr,
+    Deserialize_repr,
+    sqlx::Type,
+    prost::Enumeration,
+)]
 #[repr(i16)]
 pub enum Direction {
     Outbound = 0,
@@ -59,11 +69,18 @@ impl TryFrom<i16> for Direction {
 }
 
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize_repr, Deserialize_repr, sqlx::Type,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize_repr,
+    Deserialize_repr,
+    sqlx::Type,
+    prost::Enumeration,
 )]
 #[repr(i16)]
 pub enum BikesAllowed {
-    #[default]
     Unknown = 0,
     Allowed = 1,
     NotAllowed = 2,

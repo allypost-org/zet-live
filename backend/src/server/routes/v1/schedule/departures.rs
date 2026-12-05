@@ -436,9 +436,9 @@ pub struct GetStopDeparturesQuery {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct StopDepartures {
-    departures: Vec<DepartureRow>,
-    schedule_end: Option<i64>,
+pub struct StopDepartures {
+    pub departures: Vec<DepartureRow>,
+    pub schedule_end: Option<i64>,
 }
 
 pub async fn get_stop_departures(
@@ -532,7 +532,7 @@ pub async fn get_stop_departures(
         schedule_end,
     };
 
-    JsonOrAccept(Versioned::new(1, &response), headers).into_response()
+    JsonOrAccept(Versioned::new(1, response), headers).into_response()
 }
 
 #[cfg(test)]

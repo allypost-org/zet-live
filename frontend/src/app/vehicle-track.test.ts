@@ -36,6 +36,23 @@ void test("a repeated point uses the earlier segment, and a still track has no h
   assert.equal(headingAt(makeTrack([[0, 0]], 0, 0), 0), null);
 });
 
+void test("a segment shorter than the position error does not change the heading", () => {
+  // Moves north, with a 0.2 m step south at each end.
+  const step = 1.8e-6;
+  const track = makeTrack(
+    [
+      [0, 0],
+      [0, -step],
+      [0, 1],
+      [0, 1 - step],
+    ],
+    0,
+    1000,
+  );
+  near(headingAt(track, 0), 0);
+  near(headingAt(track, 5000), 0);
+});
+
 void test("braking keeps the cruise speed, then stops at the end without a jump", () => {
   const track = makeTrack(
     [

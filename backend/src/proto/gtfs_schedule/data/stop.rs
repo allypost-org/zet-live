@@ -84,12 +84,19 @@ pub enum LocationType {
 }
 
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize_repr, Deserialize_repr, sqlx::Type,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize_repr,
+    Deserialize_repr,
+    sqlx::Type,
+    prost::Enumeration,
 )]
 #[repr(i16)]
 pub enum WheelchairBoarding {
     /// No accessibility information for the stop.
-    #[default]
     Unknown = 0,
     /// Some vehicles at this stop can be boarded by a rider in a wheelchair.
     Some = 1,

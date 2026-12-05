@@ -1,5 +1,6 @@
 import { getT, type TFn } from "@/i18n";
-import type { LngLat, VehicleData } from "./vehicle-data";
+import type { Vehicle } from "@/gen/zet/v1/api_pb";
+import { toLngLat, type LngLat } from "./coordinate";
 
 export class VehicleV1 {
   id: string;
@@ -19,22 +20,22 @@ export class VehicleV1 {
   /** Route points between the previous and the current position. */
   path: LngLat[];
 
-  public constructor(data: VehicleData) {
+  public constructor(data: Vehicle) {
     this.id = data.id;
     this.routeId = data.routeId;
-    this.routeLongName = data.routeLongName;
-    this.tripHeadsign = data.tripHeadsign;
+    this.routeLongName = data.routeLongName ?? null;
+    this.tripHeadsign = data.tripHeadsign ?? null;
     this.tripId = data.tripId;
     this.lat = data.latitude;
     this.lng = data.longitude;
-    this.prevLat = data.prevLat;
-    this.prevLng = data.prevLng;
-    this.bearing = data.bearing;
-    this.nextStopId = data.nextStopId;
-    this.nextStopSequence = data.nextStopSequence;
-    this.nextStopArrivalDelay = data.nextStopArrivalDelay;
-    this.nextStopArrivalTime = data.nextStopArrivalTime;
-    this.path = data.path;
+    this.prevLat = data.prevLatitude ?? null;
+    this.prevLng = data.prevLongitude ?? null;
+    this.bearing = data.bearing ?? null;
+    this.nextStopId = data.nextStopId ?? null;
+    this.nextStopSequence = data.nextStopSequence ?? null;
+    this.nextStopArrivalDelay = data.nextStopArrivalDelay ?? null;
+    this.nextStopArrivalTime = data.nextStopArrivalTime ?? null;
+    this.path = data.path.map(toLngLat);
   }
 
   public toJSON() {

@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "@/test-storage";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { renderToStaticMarkup } from "react-dom/server";
 import { makeNodeT, makeT, renderText } from "@/i18n";
 import { settingsStore } from "@/settings";
 import { useStore } from "@/store";
+import { TripInfoSchema } from "@/gen/zet/v1/api_pb";
 // Load Sonner before the document stub so its style installer skips DOM access.
 import "sonner";
 
@@ -54,12 +56,13 @@ void test("trip notices change language without fetching the trip again", async 
   });
   const responses = [
     {
-      body: { d: { stopIds: [], route: [], stopTimes: [], partial: true } },
+      reply: () =>
+        new Response(toBinary(TripInfoSchema, create(TripInfoSchema, { partial: true }))),
       english: "No published schedule for this trip",
       croatian: "Nema objavljenog rasporeda za ovu vožnju",
     },
     {
-      body: { error: "Trip not found", status: 404 },
+      reply: () => Response.json({ error: "Trip not found", status: 404 }, { status: 404 }),
       english: "Could not find full stop list.",
       croatian: "Nije moguće dohvatiti cijeli popis stanica.",
     },
@@ -68,7 +71,7 @@ void test("trip notices change language without fetching the trip again", async 
   try {
     const { fetchFollowingRoute } = await import("@/hooks/use-stops");
     for (const response of responses) {
-      t.mock.method(globalThis, "fetch", () => Promise.resolve(Response.json(response.body)));
+      t.mock.method(globalThis, "fetch", () => Promise.resolve(response.reply()));
       settingsStore.setState({ language: "en" });
       useStore.getState().selectVehicle("test-vehicle", "test-trip");
       await fetchFollowingRoute("test-trip");

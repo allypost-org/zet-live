@@ -1,6 +1,13 @@
-import { v1MessageSchema, type V1Message } from "../app/entity/v1/message";
-import type { StopData, GroupedStop, StopsUpdateResponse } from "../app/entity/shared";
-import { decode as decodeCbor } from "cbor2";
+import { fromBinary } from "@bufbuild/protobuf";
+import { hasValidPosition } from "@/app/entity/v1/coordinate";
+import { decodeServerMessage } from "@/app/entity/v1/message";
+import type {
+  StopData,
+  GroupedStop,
+  StopsUpdateResponse,
+  WorkerResponse,
+} from "@/app/entity/shared";
+import { MapStopListSchema, type MapStop } from "@/gen/zet/v1/api_pb";
 
 const DEBUG = (import.meta.env.VITE_DEBUG as string | undefined) === "true";
 
@@ -101,25 +108,15 @@ function computeBounds(stops: StopData[]): [[number, number], [number, number]] 
   ];
 }
 
-function extractStopsFromMessage(data: V1Message["d"]): StopData[] | null {
-  if (typeof data === "object" && "simpleStops" in data) {
-    return data.simpleStops.map(([id, name, lat, lng, parentStation, bearing]) => ({
-      id,
-      name,
-      lat,
-      lng,
-      parentStation,
-      bearing,
-    }));
-  }
-  return null;
-}
-
-function extractActiveStopIdsFromMessage(data: V1Message["d"]): string[] | null {
-  if (typeof data === "object" && "activeStops" in data) {
-    return data.activeStops;
-  }
-  return null;
+function toStopData(stop: MapStop): StopData {
+  return {
+    id: stop.id,
+    name: stop.name,
+    lat: stop.latitude,
+    lng: stop.longitude,
+    parentStation: stop.parentStation ?? null,
+    bearing: stop.bearing ?? null,
+  };
 }
 
 function handleProcessedStops(stops: StopData[]): StopsUpdateResponse {
@@ -171,41 +168,24 @@ async function handleProcessMessage(eventData: Blob) {
 
   try {
     const gotEvent = performance.now();
-    const buffer = new Uint8Array(await new Response(eventData).arrayBuffer());
-    const data = decodeCbor(buffer);
-    const endDecode = performance.now();
-
-    const validated = v1MessageSchema.safeParse(data);
-    const endValidate = performance.now();
+    const message = decodeServerMessage(new Uint8Array(await eventData.arrayBuffer()));
 
     if (DEBUG) {
-      console.log("[WORKER]", "Data parse timings", {
-        decode: endDecode - gotEvent,
-        validation: endValidate - endDecode,
-        total: endValidate - gotEvent,
+      console.log("[WORKER]", "Decoded message", {
+        kind: message.case,
+        took: performance.now() - gotEvent,
       });
     }
 
-    if (!validated.success) {
-      console.error(validated.error);
-      return;
-    }
-
-    postMessage({
-      type: "processed-message",
-      data: validated.data,
-    });
-
-    const stops = extractStopsFromMessage(validated.data.d);
-    if (stops) {
-      postMessage(handleProcessedStops(stops));
-      return;
-    }
-
-    const activeStopIds = extractActiveStopIdsFromMessage(validated.data.d);
-    if (activeStopIds) {
-      postMessage(handleActiveStopIds(activeStopIds));
-      return;
+    switch (message.case) {
+      case "mapStops":
+        postMessage(handleProcessedStops(message.value.stops.map(toStopData)));
+        return;
+      case "activeStops":
+        postMessage(handleActiveStopIds(message.value.stopIds));
+        return;
+      default:
+        postMessage({ type: "processed-message", data: message } satisfies WorkerResponse);
     }
   } catch (error) {
     console.error("[WORKER]", "Failed to process realtime message", error);
@@ -221,7 +201,7 @@ async function fetchAndProcessStops(signal: AbortSignal): Promise<boolean> {
   try {
     const response = await fetch(`${API_URL}/v1/schedule/simple-stops`, {
       headers: {
-        accept: "application/cbor,application/json",
+        accept: "application/x-protobuf",
       },
       signal,
     });
@@ -231,22 +211,8 @@ async function fetchAndProcessStops(signal: AbortSignal): Promise<boolean> {
       return false;
     }
 
-    const buffer = new Uint8Array(await response.arrayBuffer());
-    const data = decodeCbor(buffer);
-    const validated = v1MessageSchema.safeParse(data);
-
-    if (!validated.success) {
-      console.error("[WORKER]", "Stops validation error", validated.error);
-      return false;
-    }
-
-    const stops = extractStopsFromMessage(validated.data.d);
-    if (!stops) {
-      console.error("[WORKER]", "Stops data not found in response");
-      return false;
-    }
-
-    postMessage(handleProcessedStops(stops));
+    const { stops } = fromBinary(MapStopListSchema, new Uint8Array(await response.arrayBuffer()));
+    postMessage(handleProcessedStops(stops.filter(hasValidPosition).map(toStopData)));
     return true;
   } catch (err) {
     if (signal.aborted) return false;

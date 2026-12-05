@@ -3,11 +3,11 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use tracing::debug;
 
-use super::{Broadcast, ToastData, Versioned};
+use super::ws::message::{Broadcast, Frame, ToastData};
 
 pub static ADMIN_NOTIFICATION_TX: LazyLock<broadcast::Sender<Arc<AdminNotification>>> =
     LazyLock::new(|| {
@@ -42,14 +42,13 @@ const fn default_target() -> NotificationTarget {
     NotificationTarget::All
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, prost::Enumeration)]
 #[serde(rename_all = "camelCase")]
 pub enum ToastType {
-    #[default]
-    Info,
-    Success,
-    Warning,
-    Error,
+    Info = 0,
+    Success = 1,
+    Warning = 2,
+    Error = 3,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -62,27 +61,30 @@ pub enum NotificationTarget {
 
 pub enum AdminNotification {
     Toast {
-        bytes: Vec<u8>,
+        frame: Frame,
         target: NotificationTarget,
         ips: Vec<IpAddr>,
         account: Option<String>,
     },
     SessionRevoked {
-        text: String,
         user_id: String,
         session_id: String,
     },
 }
 
 pub async fn send_notification(payload: ToastPayload) {
-    let Some(bytes) = serialize_toast(&payload.message, payload.toast_type, payload.duration)
-    else {
+    let toast = Broadcast::Toast(ToastData {
+        message: payload.message,
+        toast_type: payload.toast_type,
+        duration: payload.duration,
+    });
+    let Ok(frame) = toast.into_frame() else {
         tracing::warn!("Failed to serialize toast payload");
         return;
     };
 
     let notification = Arc::new(AdminNotification::Toast {
-        bytes,
+        frame,
         target: payload.target,
         ips: payload.ips,
         account: payload.account,
@@ -90,23 +92,4 @@ pub async fn send_notification(payload: ToastPayload) {
 
     let receiver_count = ADMIN_NOTIFICATION_TX.send(notification).unwrap_or(0);
     debug!(receiver_count, "Admin notification sent");
-}
-
-fn serialize_toast(message: &str, toast_type: ToastType, duration: Option<u32>) -> Option<Vec<u8>> {
-    let type_str = match toast_type {
-        ToastType::Info => "info",
-        ToastType::Success => "success",
-        ToastType::Warning => "warning",
-        ToastType::Error => "error",
-    };
-
-    let versioned = Versioned::new(
-        1,
-        Broadcast::Toast(ToastData {
-            message: message.to_string(),
-            toast_type: type_str.to_string(),
-            duration,
-        }),
-    );
-    minicbor_serde::to_vec(&versioned).ok()
 }

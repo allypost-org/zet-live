@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n                shape_id as \"id\",\n                shape_pt_lat as \"latitude\",\n                shape_pt_lon as \"longitude\",\n                shape_pt_sequence as \"sequence: i32\",\n                shape_dist_traveled as \"distance\"\n            FROM gtfs_shapes WHERE shape_id = $1",
+  "query": "SELECT\n                shape_id as \"id\",\n                shape_pt_lat as \"latitude\",\n                shape_pt_lon as \"longitude\",\n                shape_pt_sequence as \"sequence: i32\",\n                shape_dist_traveled as \"distance\"\n            FROM gtfs_shapes\n            WHERE shape_id = $1\n            ORDER BY shape_pt_sequence",
   "describe": {
     "columns": [
       {
@@ -72,5 +72,5 @@
       true
     ]
   },
-  "hash": "059ade5e7d3f41b01241db5550b8932493af6b29418fe046a02f88a15d69986e"
+  "hash": "af9a6354b21458a5012383fdb58d08da9104cd8e1df2d4a25e02c379878fb687"
 }

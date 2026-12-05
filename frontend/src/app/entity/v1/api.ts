@@ -1,30 +1,7 @@
 import { isErr, try$ } from "@allynet/ishod";
+import { fromBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { sessionToken } from "@/auth-store";
 import { z } from "zod";
-
-const stopTimeSchema = z.object({
-  stopId: z.string(),
-  stopSequence: z.number(),
-  stopName: z.string(),
-  arrivalTime: z.number().nullable(),
-});
-
-const stopTimeSimpleSchema = z.object({
-  stopId: z.string(),
-  stopSequence: z.number(),
-  arrivalTime: z.number().nullable(),
-});
-
-export const stopArrivalTimeSchema = z.object({
-  tripId: z.string(),
-  vehicleId: z.string(),
-  routeId: z.string(),
-  stopId: z.string(),
-  arrivalTime: z
-    .number()
-    .nullable()
-    .transform((val) => (val === null ? null : new Date(val * 1000))),
-});
 
 export const apiErrorSchema = z.object({
   error: z.string(),
@@ -33,102 +10,49 @@ export const apiErrorSchema = z.object({
 
 export type ApiError = z.infer<typeof apiErrorSchema>;
 
-export const tripInfoResponseSchema = z.object({
-  d: z.object({
-    stopIds: z.array(z.string()),
-    route: z.array(z.tuple([z.number(), z.number()])),
-    stopTimes: z.array(stopTimeSchema),
-    partial: z.boolean().default(false),
-  }),
-});
-
-export const tripStopTimesResponseSchema = z.object({
-  d: z.object({
-    stopTimes: z.array(stopTimeSimpleSchema),
-  }),
-});
-
-export const stopArrivalsResponseSchema = z.object({
-  d: z.object({
-    arrivalTimes: z.array(stopArrivalTimeSchema),
-  }),
-});
-
-export const stopTripsResponseSchema = z.object({
-  d: z.object({
-    stopTrips: z.array(z.string()),
-    arrivalTimes: z.array(stopArrivalTimeSchema),
-  }),
-});
-
-const departureTupleSchema = z.tuple([
-  z.string(),
-  z.string(),
-  z.number(),
-  z.string(),
-  z.string(),
-  z.number().nullable(),
-]);
-
-export type Departure =
-  | {
-      kind: "live";
-      routeId: string;
-      headsign: string;
-      scheduledTime: Date;
-      tripId: string;
-      vehicleId: string;
-      predictedTime: Date;
-    }
-  | {
-      kind: "scheduled";
-      routeId: string;
-      headsign: string;
-      scheduledTime: Date;
-      tripId: string;
-    };
-
-export const departureSchema = departureTupleSchema.transform((row): Departure => {
-  const [routeId, headsign, scheduledTime, tripId, vehicleId, predictedTime] = row;
-  if (vehicleId !== "" && predictedTime !== null) {
-    return {
-      kind: "live",
-      routeId,
-      headsign,
-      scheduledTime: new Date(scheduledTime * 1000),
-      tripId,
-      vehicleId,
-      predictedTime: new Date(predictedTime * 1000),
-    };
-  }
-  return {
-    kind: "scheduled",
-    routeId,
-    headsign,
-    scheduledTime: new Date(scheduledTime * 1000),
-    tripId,
-  };
-});
-
-export const stopDeparturesResponseSchema = z.object({
-  d: z.object({
-    departures: z.array(departureSchema),
-    scheduleEnd: z.number().nullable(),
-  }),
-});
-
 export type ApiResponse<T> = { data: T; error: null } | { data: null; error: ApiError };
 
-export function parseResponse<T>(
-  data: unknown,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
-): T | null {
-  const result = schema.safeParse(data);
-  if (!result.success) {
-    console.error("API response validation failed", result.error);
-    return null;
+async function sendRequest(url: string, headers: Headers, options?: RequestInit) {
+  const token = sessionToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
   }
-  return result.data;
+  return try$(fetch(url, { ...options, headers }));
+}
+
+/** Fetches a protobuf message. The server sends errors as JSON. */
+export async function apiFetchMessage<T extends DescMessage>(
+  url: string,
+  schema: T,
+  options?: RequestInit,
+): Promise<ApiResponse<MessageShape<T>>> {
+  const headers = new Headers(options?.headers);
+  headers.set("Accept", "application/x-protobuf");
+  const resp = await sendRequest(url, headers, options);
+  if (isErr(resp)) {
+    return {
+      data: null,
+      error: { error: "Network error", status: 0 },
+    };
+  }
+
+  if (!resp.data.ok) {
+    const apiError = apiErrorSchema.safeParse(await resp.data.json().catch(() => null));
+    return {
+      data: null,
+      error: apiError.data ?? { error: `Request failed: ${resp.data.status}`, status: 0 },
+    };
+  }
+
+  try {
+    const body = new Uint8Array(await resp.data.arrayBuffer());
+    return { data: fromBinary(schema, body), error: null };
+  } catch (error) {
+    return {
+      data: null,
+      error: { error: `Failed to decode response: ${error}`, status: 0 },
+    };
+  }
 }
 
 export async function apiFetch<T>(
@@ -137,14 +61,10 @@ export async function apiFetch<T>(
   options?: RequestInit,
 ): Promise<ApiResponse<T>> {
   const headers = new Headers(options?.headers);
-  const token = sessionToken();
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
   if (options?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const resp = await try$(fetch(url, { ...options, headers }));
+  const resp = await sendRequest(url, headers, options);
   if (isErr(resp)) {
     return {
       data: null,

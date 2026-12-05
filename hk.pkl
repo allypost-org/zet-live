@@ -17,6 +17,10 @@ hooks {
         exclusive = true
         check = "bash scripts/check-ascii"
       }
+      ["api-compatibility"] {
+        exclusive = true
+        check = "bash scripts/check-api-compatibility"
+      }
       ["backend"] {
         exclusive = true
         check = "bash scripts/check-staged-tree backend"

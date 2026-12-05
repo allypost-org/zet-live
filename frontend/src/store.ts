@@ -1,13 +1,12 @@
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
-import { z } from "zod";
 import type { VehicleV1 } from "./app/entity/v1/vehicle";
 import type { StopV1 } from "./app/entity/v1/stop";
 import type { GbfsStationV1 } from "./app/entity/v1/gbfs-station";
 import type { GroupedStop } from "./app/entity/shared";
 import type { TripStopTimeEntry } from "./app/trip-stop-times";
-import { stopArrivalTimeSchema, type Departure } from "./app/entity/v1/api";
-import type { GlobalNotice } from "./app/entity/v1/message";
+import type { Departure, StopArrivalTime } from "./app/entity/v1/schedule";
+import type { Notice } from "./gen/zet/v1/websocket_pb";
 import type { UiText } from "@/i18n";
 
 export type { TripStopTimeEntry };
@@ -21,7 +20,7 @@ export type VehicleLocationPair = {
   vehicleType: "bus" | "tram";
 };
 
-export type StopArrivalTime = z.infer<typeof stopArrivalTimeSchema>;
+export type { StopArrivalTime };
 
 export type Selection =
   | { type: "vehicle"; id: string; tripId: string }
@@ -93,8 +92,8 @@ export type StoreState = {
   searchMatchedVehicleMapIds: Set<string> | null;
   searchMatchedStopIds: Set<string> | null;
 
-  globalNotices: GlobalNotice[] | null;
-  userNotices: GlobalNotice[] | null;
+  globalNotices: Notice[] | null;
+  userNotices: Notice[] | null;
 
   selectVehicle: (id: string, tripId: string, flyTo?: boolean) => void;
   selectStop: (ids: string[]) => void;

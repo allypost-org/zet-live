@@ -1,79 +1,32 @@
-import { z } from "zod";
-import { versionedSchema } from "../versioned";
-import { simpleVehicleSchema } from "./vehicle-data";
+import { fromBinary } from "@bufbuild/protobuf";
+import type { Vehicle } from "@/gen/zet/v1/api_pb";
+import { ServerMessageSchema, type ServerMessage } from "@/gen/zet/v1/websocket_pb";
+import { hasValidPosition } from "./coordinate";
 
-const noticeSchema = z.object({
-  id: z.string(),
-  text: z.string(),
-  severity: z.enum(["info", "warning", "error"]),
-});
+export type V1Message = ServerMessage["message"];
 
-export const v1MessageSchema = versionedSchema(
-  1,
-  z
-    .object({
-      vehicles: z.array(simpleVehicleSchema),
-    })
-    .or(
-      z.object({
-        activeStops: z.array(z.string()),
-      }),
-    )
-    .or(
-      z.object({
-        notices: z.array(noticeSchema),
-      }),
-    )
-    .or(
-      z.object({
-        userNotices: z.array(noticeSchema),
-      }),
-    )
-    .or(
-      z.object({
-        toast: z.object({
-          message: z.string(),
-          type: z.enum(["info", "success", "warning", "error"]),
-          duration: z.number().optional(),
-        }),
-      }),
-    )
-    .or(
-      z.object({
-        stopIds: z.array(z.string()),
-        route: z.array(z.tuple([z.number(), z.number()])),
-      }),
-    )
-    .or(
-      z.object({
-        simpleStops: z.array(
-          z
-            .tuple([
-              z.string(),
-              z.string(),
-              z.number(),
-              z.number(),
-              z.string().nullable(),
-              z.number().nullable(),
-            ])
-            .rest(z.unknown()),
-        ),
-      }),
-    )
-    .or(
-      z.object({
-        stopTrips: z.array(z.string()),
-      }),
-    )
-    .or(
-      z.object({
-        gbfsStations: z.array(
-          z.tuple([z.string(), z.string().nullable(), z.number(), z.number()]).rest(z.unknown()),
-        ),
-      }),
-    )
-    .or(z.object({ featureFlags: z.record(z.string(), z.boolean()) })),
-);
+/** Maximum path points in a vehicle update. The backend uses the same limit. */
+const MAX_PATH_POINTS = 256;
 
-export type V1Message = z.infer<typeof v1MessageSchema>;
-export type GlobalNotice = z.infer<typeof noticeSchema>;
+function withValidPath(vehicle: Vehicle): Vehicle {
+  const { path } = vehicle;
+  const valid = path.length <= MAX_PATH_POINTS && path.every(hasValidPosition);
+  return valid ? vehicle : { ...vehicle, path: [] };
+}
+
+/** Decodes a WebSocket frame and removes entries that have no valid position. */
+export function decodeServerMessage(frame: Uint8Array): V1Message {
+  const { message } = fromBinary(ServerMessageSchema, frame);
+  switch (message.case) {
+    case "vehicles":
+      message.value.vehicles = message.value.vehicles.filter(hasValidPosition).map(withValidPath);
+      break;
+    case "gbfsStations":
+      message.value.stations = message.value.stations.filter(hasValidPosition);
+      break;
+    case "mapStops":
+      message.value.stops = message.value.stops.filter(hasValidPosition);
+      break;
+  }
+  return message;
+}

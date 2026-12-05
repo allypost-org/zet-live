@@ -1,4 +1,4 @@
-use crate::entity::util::mixed_value::MixedValue;
+use crate::entity::util::{mixed_value::MixedValue, to_f32};
 
 /// A GBFS station: `gbfs_stations` left-joined with `gbfs_station_status`.
 ///
@@ -16,13 +16,13 @@ pub struct GbfsStation {
     pub lat: f64,
     pub lon: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub num_bikes_available: Option<i64>,
+    pub num_bikes_available: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub num_docks_available: Option<i64>,
+    pub num_docks_available: Option<i32>,
     pub is_renting: bool,
     pub is_returning: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<i64>,
+    pub capacity: Option<i32>,
 }
 
 impl GbfsStation {
@@ -35,15 +35,15 @@ impl GbfsStation {
             self.name
                 .as_deref()
                 .map_or(MixedValue::null(), MixedValue::from),
-            self.lat.into(),
-            self.lon.into(),
+            to_f32(self.lat).into(),
+            to_f32(self.lon).into(),
             self.num_bikes_available
-                .map_or(MixedValue::null(), MixedValue::I64),
+                .map_or(MixedValue::null(), MixedValue::I32),
             self.num_docks_available
-                .map_or(MixedValue::null(), MixedValue::I64),
-            MixedValue::I64(i64::from(self.is_renting)),
-            MixedValue::I64(i64::from(self.is_returning)),
-            self.capacity.map_or(MixedValue::null(), MixedValue::I64),
+                .map_or(MixedValue::null(), MixedValue::I32),
+            MixedValue::I32(i32::from(self.is_renting)),
+            MixedValue::I32(i32::from(self.is_returning)),
+            self.capacity.map_or(MixedValue::null(), MixedValue::I32),
         ]
     }
 }

@@ -23,13 +23,12 @@ pub struct GlobalNotice {
     pub severity: NoticeSeverity,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, prost::Enumeration)]
 #[serde(rename_all = "camelCase")]
 pub enum NoticeSeverity {
-    #[default]
-    Info,
-    Warning,
-    Error,
+    Info = 0,
+    Warning = 1,
+    Error = 2,
 }
 
 pub async fn load_from_db() -> AdminSettings {

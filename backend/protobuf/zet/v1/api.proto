@@ -1,0 +1,240 @@
+syntax = "proto3";
+
+package zet.v1;
+
+// Responses of the public `/api/v1` data endpoints for
+// `Accept: application/x-protobuf`. Errors are always JSON.
+// Times are Unix timestamps in seconds. Coordinates are WGS 84 degrees, with an
+// error of less than 0.25 m in Zagreb.
+
+// `GET /schedule/routes`
+message RouteList {
+  repeated Route routes = 1;
+}
+
+// `GET /schedule/routes/{id}`
+message Route {
+  string id = 1;
+  optional string agency_id = 2;
+  optional string short_name = 3;
+  optional string long_name = 4;
+  optional string desc = 5;
+  optional RouteType type = 6;
+  optional string url = 7;
+  // Six hexadecimal digits, without `#`.
+  string color = 8;
+  // Six hexadecimal digits, without `#`.
+  string text_color = 9;
+}
+
+// The numbers match GTFS `route_type`.
+enum RouteType {
+  ROUTE_TYPE_TRAM = 0;
+  ROUTE_TYPE_SUBWAY = 1;
+  ROUTE_TYPE_RAIL = 2;
+  ROUTE_TYPE_BUS = 3;
+  ROUTE_TYPE_FERRY = 4;
+  ROUTE_TYPE_CABLE_TRAM = 5;
+  ROUTE_TYPE_GONDOLA = 6;
+  ROUTE_TYPE_FUNICULAR = 7;
+  ROUTE_TYPE_TROLLEY = 11;
+  ROUTE_TYPE_MONORAIL = 12;
+}
+
+// `GET /schedule/stops`
+message StopList {
+  repeated Stop stops = 1;
+}
+
+// `GET /schedule/stops/{id}`
+message Stop {
+  string id = 1;
+  string name = 2;
+  float latitude = 3;
+  float longitude = 4;
+}
+
+// `GET /schedule/simple-stops`: the stops of the trips that are live now.
+message MapStopList {
+  repeated MapStop stops = 1;
+}
+
+message MapStop {
+  string id = 1;
+  string name = 2;
+  float latitude = 3;
+  float longitude = 4;
+  optional string parent_station = 5;
+  // Direction of travel at the stop, in degrees clockwise from north.
+  optional uint32 bearing = 6;
+}
+
+// `GET /schedule/stop-trips`
+message StopTrips {
+  repeated string trip_ids = 1;
+  repeated StopArrival arrivals = 2;
+}
+
+message StopArrival {
+  string trip_id = 1;
+  string vehicle_id = 2;
+  string route_id = 3;
+  string stop_id = 4;
+  optional fixed32 arrival_time = 5;
+}
+
+// `GET /schedule/stop-departures`
+message StopDepartures {
+  repeated Departure departures = 1;
+  // End of the available schedule.
+  optional fixed32 schedule_end = 2;
+}
+
+message Departure {
+  string route_id = 1;
+  string headsign = 2;
+  fixed32 scheduled_time = 3;
+  string trip_id = 4;
+  // Set only when a vehicle serves the trip now.
+  optional LiveDeparture live = 5;
+}
+
+message LiveDeparture {
+  string vehicle_id = 1;
+  fixed32 predicted_time = 2;
+}
+
+// `GET /schedule/trips`
+message TripList {
+  repeated Trip trips = 1;
+}
+
+// `GET /schedule/trips/{id}`: `trip` is absent when the ID is unknown.
+message TripResponse {
+  optional Trip trip = 1;
+}
+
+message Trip {
+  string id = 1;
+  string route_id = 2;
+  string service_id = 3;
+  optional string headsign = 4;
+  optional string short_name = 5;
+  optional Direction direction = 6;
+  optional string block_id = 7;
+  optional string shape_id = 8;
+  WheelchairBoarding wheelchair_boarding = 9;
+  BikesAllowed bikes_allowed = 10;
+}
+
+// The numbers match GTFS `direction_id`.
+enum Direction {
+  DIRECTION_OUTBOUND = 0;
+  DIRECTION_INBOUND = 1;
+}
+
+// The numbers match GTFS `wheelchair_accessible`.
+enum WheelchairBoarding {
+  WHEELCHAIR_BOARDING_UNKNOWN = 0;
+  WHEELCHAIR_BOARDING_SOME = 1;
+  WHEELCHAIR_BOARDING_NONE = 2;
+}
+
+// The numbers match GTFS `bikes_allowed`.
+enum BikesAllowed {
+  BIKES_ALLOWED_UNKNOWN = 0;
+  BIKES_ALLOWED_ALLOWED = 1;
+  BIKES_ALLOWED_NOT_ALLOWED = 2;
+}
+
+// `GET /schedule/shapes` and `GET /schedule/shapes/{id}`
+message ShapePointList {
+  repeated ShapePoint points = 1;
+}
+
+message ShapePoint {
+  string shape_id = 1;
+  float latitude = 2;
+  float longitude = 3;
+  uint32 sequence = 4;
+  optional float distance = 5;
+}
+
+// `GET /schedule/shapes/for-trip/{id}`
+message TripPath {
+  // In travel order.
+  repeated Coordinate points = 1;
+}
+
+message Coordinate {
+  float longitude = 1;
+  float latitude = 2;
+}
+
+// `GET /schedule/trip-info/{trip_id}`
+message TripInfo {
+  repeated string stop_ids = 1;
+  // In travel order.
+  repeated Coordinate path = 2;
+  repeated TripStopTime stop_times = 3;
+  // True when the trip has no static schedule entry. `path` is then empty and
+  // the stop list can be incomplete.
+  bool partial = 4;
+}
+
+message TripStopTime {
+  string stop_id = 1;
+  uint32 stop_sequence = 2;
+  string stop_name = 3;
+  optional fixed32 arrival_time = 4;
+}
+
+// `GET /vehicles`
+message VehicleList {
+  repeated Vehicle vehicles = 1;
+}
+
+message Vehicle {
+  string id = 1;
+  string route_id = 2;
+  string trip_id = 3;
+  optional string route_long_name = 4;
+  optional string trip_headsign = 5;
+  float latitude = 6;
+  float longitude = 7;
+  // Degrees clockwise from north.
+  optional uint32 bearing = 8;
+  optional float prev_latitude = 9;
+  optional float prev_longitude = 10;
+  optional string next_stop_id = 11;
+  optional uint32 next_stop_sequence = 12;
+  // Seconds. Negative when the vehicle is early.
+  optional sint32 next_stop_arrival_delay = 13;
+  optional fixed32 next_stop_arrival_time = 14;
+  // Shape points between the previous and the current position, in travel
+  // order. Only in WebSocket messages.
+  repeated Coordinate path = 15;
+}
+
+// `GET /gbfs/stations`
+message GbfsStationList {
+  repeated GbfsStation stations = 1;
+}
+
+message GbfsStation {
+  string id = 1;
+  optional string name = 2;
+  float latitude = 3;
+  float longitude = 4;
+  optional int32 num_bikes_available = 5;
+  optional int32 num_docks_available = 6;
+  bool is_renting = 7;
+  bool is_returning = 8;
+  optional int32 capacity = 9;
+}
+
+// Admin API: `GET /api/connections`
+message ConnectionCounts {
+  // WebSocket connections by client IP address.
+  map<string, uint32> connections = 1;
+}

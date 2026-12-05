@@ -4,15 +4,17 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tracing::error;
 
+use super::_entity::map_stop::MapStop;
 use crate::{
     database::Database,
-    entity::util::{mixed_value::MixedValue, versioned::Versioned},
+    entity::util::versioned::Versioned,
     proto::gtfs_schedule::data::{Route, Shape, SimpleStop, Trip, trip_key},
     server::{error::ApiError, request::JsonOrAccept},
 };
 
 mod departures;
 mod predictions;
+mod protobuf;
 
 pub use departures::get_stop_departures;
 use predictions::{LiveStopTime, LiveVehicleAnchor, ScheduledStop, predict_trip_stop_times};
@@ -183,11 +185,9 @@ pub async fn get_stop(headers: HeaderMap, Path(id): Path<String>) -> impl IntoRe
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SimpleStopsResponse<'a> {
-    simple_stops: &'a [Vec<MixedValue>],
+    simple_stops: &'a [MapStop],
 }
 
-/// Serializes the rows directly. A `serde_json::Value` would change each
-/// `MixedValue::Null` to a unit value, and CBOR encodes unit as `[]`, not `null`.
 pub async fn get_simple_stops(headers: HeaderMap) -> impl IntoResponse {
     let simple_stops = crate::server::routes::v1::SIMPLE_STOPS.read().await;
     JsonOrAccept(
@@ -382,7 +382,7 @@ pub async fn get_trip(headers: HeaderMap, Path(id): Path<String>) -> impl IntoRe
 #[serde(rename_all = "camelCase")]
 pub struct TripStopTime {
     pub stop_id: String,
-    pub stop_sequence: i64,
+    pub stop_sequence: i32,
     pub stop_name: String,
     pub arrival_time: Option<i64>,
 }
@@ -403,7 +403,7 @@ struct TripShapeData {
 }
 
 fn build_route_from_shapes(
-    shape_rows: &[(Option<f64>, Option<f64>, Option<i64>)],
+    shape_rows: &[(Option<f64>, Option<f64>, Option<i32>)],
     scheduled: &[ScheduledStop],
 ) -> TripShapeData {
     let mut shape_points: Vec<_> = shape_rows
@@ -445,7 +445,7 @@ fn build_route_from_shapes(
 async fn fetch_trip_shapes(
     trip_id: &str,
     pool: &PgPool,
-) -> Result<Vec<(Option<f64>, Option<f64>, Option<i64>)>, sqlx::Error> {
+) -> Result<Vec<(Option<f64>, Option<f64>, Option<i32>)>, sqlx::Error> {
     let rows = Database::logged(
         "get_trip_info_trip_shapes",
         sqlx::query!(
@@ -467,7 +467,7 @@ async fn fetch_trip_shapes(
 
     Ok(rows
         .into_iter()
-        .map(|row| (row.lat, row.lon, row.sequence.map(i64::from)))
+        .map(|row| (row.lat, row.lon, row.sequence))
         .collect())
 }
 
@@ -501,7 +501,7 @@ async fn fetch_scheduled_stops(
         .into_iter()
         .map(|row| ScheduledStop {
             stop_id: row.stop_id,
-            stop_sequence: i64::from(row.stop_sequence),
+            stop_sequence: row.stop_sequence,
             stop_name: row.stop_name.unwrap_or_default(),
             arrival_time_seconds: row.arrival_time_seconds.map(i64::from),
             latitude: row.latitude,
@@ -553,7 +553,7 @@ async fn fetch_live_trip_data(trip_id: &str, pool: &PgPool) -> Result<LiveTripDa
             live: Vec::new(),
             vehicle: vehicle.and_then(|row| {
                 Some(LiveVehicleAnchor {
-                    next_stop_sequence: row.next_stop_sequence?.into(),
+                    next_stop_sequence: row.next_stop_sequence?,
                     next_stop_arrival_time: row.next_stop_arrival_time.map(i64::from),
                 })
             }),
@@ -562,7 +562,7 @@ async fn fetch_live_trip_data(trip_id: &str, pool: &PgPool) -> Result<LiveTripDa
 
     let vehicle = rows.iter().find_map(|row| {
         Some(LiveVehicleAnchor {
-            next_stop_sequence: row.next_stop_sequence?.into(),
+            next_stop_sequence: row.next_stop_sequence?,
             next_stop_arrival_time: row.next_stop_arrival_time.map(i64::from),
         })
     });
@@ -570,7 +570,7 @@ async fn fetch_live_trip_data(trip_id: &str, pool: &PgPool) -> Result<LiveTripDa
     let live = rows
         .into_iter()
         .map(|row| LiveStopTime {
-            stop_sequence: row.stop_sequence.into(),
+            stop_sequence: row.stop_sequence,
             arrival_time: row.arrival_time.map(i64::from),
             arrival_delay: row.arrival_delay.map(i64::from),
         })
@@ -706,7 +706,7 @@ async fn build_live_only_trip_info(
         .into_iter()
         .map(|r| TripStopTime {
             stop_id: r.stop_id,
-            stop_sequence: i64::from(r.stop_sequence),
+            stop_sequence: r.stop_sequence,
             stop_name: r.stop_name.unwrap_or_default(),
             arrival_time: r.arrival_time.map(i64::from),
         })
@@ -725,7 +725,7 @@ async fn build_live_only_trip_info(
 struct Coord {
     latitude: f64,
     longitude: f64,
-    sequence: i64,
+    sequence: i32,
 }
 impl Coord {
     pub const fn as_tuple(&self) -> (f64, f64) {
@@ -765,7 +765,7 @@ pub async fn get_shapes(headers: HeaderMap) -> impl IntoResponse {
 }
 
 pub async fn get_shape(headers: HeaderMap, Path(id): Path<String>) -> impl IntoResponse {
-    let shape = Database::logged(
+    let points = Database::logged(
         "get_shape",
         sqlx::query_as!(
             Shape,
@@ -775,22 +775,28 @@ pub async fn get_shape(headers: HeaderMap, Path(id): Path<String>) -> impl IntoR
                 shape_pt_lon as "longitude",
                 shape_pt_sequence as "sequence: i32",
                 shape_dist_traveled as "distance"
-            FROM gtfs_shapes WHERE shape_id = $1"#,
+            FROM gtfs_shapes
+            WHERE shape_id = $1
+            ORDER BY shape_pt_sequence"#,
             id
         )
-        .fetch_optional(&Database::pool()),
+        .fetch_all(&Database::pool()),
     )
     .await;
 
-    match shape {
-        Ok(Some(shape)) => JsonOrAccept(Versioned::new(1, shape), headers).into_response(),
-        Ok(None) => ApiError::not_found("Shape not found").into_response(),
+    match points {
+        Ok(points) if points.is_empty() => ApiError::not_found("Shape not found").into_response(),
+        Ok(points) => JsonOrAccept(Versioned::new(1, points), headers).into_response(),
         Err(e) => {
             error!(%e, "Failed to get shape");
             ApiError::internal("Failed to get shape").into_response()
         }
     }
 }
+
+/// Serializes as an array of `[longitude, latitude]` points.
+#[derive(Serialize)]
+struct TripPath(Vec<(f64, f64)>);
 
 pub async fn get_shape_for_trip(headers: HeaderMap, Path(id): Path<String>) -> impl IntoResponse {
     let trip = Database::logged(
@@ -822,6 +828,7 @@ pub async fn get_shape_for_trip(headers: HeaderMap, Path(id): Path<String>) -> i
                 , shape_pt_lon
             FROM gtfs_shapes
             WHERE shape_id = $1
+            ORDER BY shape_pt_sequence
             ",
             shape_id
         )
@@ -840,10 +847,12 @@ pub async fn get_shape_for_trip(headers: HeaderMap, Path(id): Path<String>) -> i
     JsonOrAccept(
         Versioned::new(
             1,
-            shapes
-                .iter()
-                .map(|x| (x.shape_pt_lon, x.shape_pt_lat))
-                .collect::<Vec<_>>(),
+            TripPath(
+                shapes
+                    .iter()
+                    .map(|x| (x.shape_pt_lon, x.shape_pt_lat))
+                    .collect(),
+            ),
         ),
         headers,
     )

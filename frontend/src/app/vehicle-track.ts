@@ -31,6 +31,12 @@ export type Track = {
   speed: number;
 } & TrackEasing;
 
+/**
+ * Shortest segment that gives a direction: 2 m, in degrees of latitude. The positions
+ * have an error of about 0.2 m, so a shorter segment can point the wrong way.
+ */
+const MIN_HEADING_DISTANCE = 1.8e-5;
+
 function distance(a: Position, b: Position): number {
   const lngScale = Math.cos((a[1] * Math.PI) / 180);
   return Math.hypot((b[0] - a[0]) * lngScale, b[1] - a[1]);
@@ -127,19 +133,24 @@ export function positionAt(track: Track, now: number): Position {
 
 /**
  * Direction of travel at `now`, in degrees clockwise from north. After the move ends,
- * it is the direction of the last segment. Returns null if the track has no length.
- * A segment without length uses the direction of the nearest earlier segment with length.
+ * it is the direction of the last segment. A segment that is too short uses the direction
+ * of the nearest earlier segment, or else of the nearest later one. Returns null if all
+ * segments are too short.
  */
 export function headingAt(track: Track, now: number): number | null {
   const { points, distances } = track;
-  for (let i = segmentEnd(track, distanceAt(track, now)); i > 0; i--) {
-    if (distances[i]! > distances[i - 1]!) {
-      const [fromLng, fromLat] = points[i - 1]!;
-      const [toLng, toLat] = points[i]!;
-      const east = (toLng - fromLng) * Math.cos((fromLat * Math.PI) / 180);
-      const degrees = (Math.atan2(east, toLat - fromLat) * 180) / Math.PI;
-      return degrees < 0 ? degrees + 360 : degrees;
-    }
+  const current = segmentEnd(track, distanceAt(track, now));
+  const isLongEnough = (i: number) => distances[i]! - distances[i - 1]! >= MIN_HEADING_DISTANCE;
+  let i = current;
+  while (i > 0 && !isLongEnough(i)) i--;
+  if (i === 0) {
+    i = current + 1;
+    while (i < points.length && !isLongEnough(i)) i++;
+    if (i >= points.length) return null;
   }
-  return null;
+  const [fromLng, fromLat] = points[i - 1]!;
+  const [toLng, toLat] = points[i]!;
+  const east = (toLng - fromLng) * Math.cos((fromLat * Math.PI) / 180);
+  const degrees = (Math.atan2(east, toLat - fromLat) * 180) / Math.PI;
+  return degrees < 0 ? degrees + 360 : degrees;
 }

@@ -280,6 +280,9 @@ export default defineConfig(({ mode }) => {
       modulePreloadMap(),
       frontendVersion(),
     ],
+    worker: {
+      plugins: () => [tsconfigPaths()],
+    },
     build: {
       rollupOptions: {
         output: {

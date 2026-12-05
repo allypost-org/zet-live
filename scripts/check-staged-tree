@@ -27,6 +27,10 @@ while IFS= read -r -d '' path; do
     affected=true
     ;;
   "$component"/*) affected=true ;;
+  backend/protobuf/zet/*)
+    # The public frontend commits types that are generated from these files.
+    [ "$component" != frontend ] || affected=true
+    ;;
   esac
 done <"$changed_files"
 
@@ -80,7 +84,8 @@ done
 
 if [ "$component" = backend ]; then
   # Compile with assets built from the staged source, not existing worktree dist files.
-  just frontend build
+  # `just frontend build` would update outdated API types before the frontend check.
+  (cd frontend && bun run build)
   just frontend-admin build
 fi
 just "$component" check

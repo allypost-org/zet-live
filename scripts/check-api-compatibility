@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Check that clients of the API on main can still exchange messages with the staged API.
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+api=backend/protobuf/zet
+if git diff --cached --quiet -- "$api"; then
+  exit 0
+fi
+
+main=""
+for ref in refs/remotes/origin/main refs/heads/main; do
+  if git rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then
+    main="$ref"
+    break
+  fi
+done
+
+# The tip of main can have newer fields, which would look deleted on this branch.
+if [ -z "$main" ] || ! base="$(git merge-base HEAD "$main")"; then
+  echo "warning: no common commit with main; API compatibility is not checked" >&2
+  exit 0
+fi
+if ! git cat-file -e "$base:$api" 2>/dev/null; then
+  echo "main has no API definitions yet; API compatibility is not checked"
+  exit 0
+fi
+
+buf="$root/frontend/node_modules/.bin/buf"
+if [ ! -x "$buf" ]; then
+  echo "buf is missing; run: just frontend install" >&2
+  exit 1
+fi
+
+temporary="$(mktemp -d)"
+trap 'rm -rf "$temporary"' EXIT
+mkdir "$temporary/base" "$temporary/staged"
+git archive "$base" "$api" | tar -x -C "$temporary/base"
+git archive "$(git write-tree)" "$api" | tar -x -C "$temporary/staged"
+
+cd "$temporary/staged/backend/protobuf"
+if ! "$buf" breaking . \
+  --against "$temporary/base/backend/protobuf" \
+  --config '{"version":"v2","breaking":{"use":["WIRE"]}}'; then
+  echo "The staged API breaks clients of the API on main." >&2
+  echo "Add new fields instead. Reserve the numbers of deleted fields." >&2
+  exit 1
+fi
