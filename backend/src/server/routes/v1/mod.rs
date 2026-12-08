@@ -115,6 +115,10 @@ pub fn create_v1_router() -> Router {
             "/schedule/trip-info/{trip_id}",
             get(schedule::get_trip_info),
         )
+        .route(
+            "/schedule/trip-stop-times/{trip_id}",
+            get(schedule::get_trip_stop_times),
+        )
         .route("/feedback", post(feedback::submit))
         .route("/feedback/mine", get(feedback::mine))
         .with_state(app_state)
@@ -125,7 +129,6 @@ type InitialStateData = Option<Frame>;
 type InitialStateEntry = RwLock<InitialStateData>;
 pub struct InitialState {
     vehicles: InitialStateEntry,
-    active_stops: InitialStateEntry,
     notices: InitialStateEntry,
     gbfs_stations: InitialStateEntry,
     simple_stops: InitialStateEntry,
@@ -135,7 +138,6 @@ impl InitialState {
     pub fn new() -> Self {
         Self {
             vehicles: RwLock::new(None),
-            active_stops: RwLock::new(None),
             notices: RwLock::new(None),
             gbfs_stations: RwLock::new(None),
             simple_stops: RwLock::new(None),
@@ -148,14 +150,6 @@ impl InitialState {
 
     pub async fn update_vehicles(&self, vehicles: Frame) {
         *self.vehicles.write().await = Some(vehicles);
-    }
-
-    pub async fn active_stops(&self) -> tokio::sync::RwLockReadGuard<'_, InitialStateData> {
-        self.active_stops.read().await
-    }
-
-    pub async fn update_active_stops(&self, active_stops: Frame) {
-        *self.active_stops.write().await = Some(active_stops);
     }
 
     pub async fn notices(&self) -> tokio::sync::RwLockReadGuard<'_, InitialStateData> {
@@ -284,31 +278,6 @@ async fn broadcast_simple_stops(app_state: &Arc<V1AppState>, stops: Vec<MapStop>
     app_state.send_transmission(Transmission::BroadcastToAll(frame));
 }
 
-async fn broadcast_active_stops(app_state: &Arc<V1AppState>, mut active_stop_ids: Vec<String>) {
-    let now = now_millis();
-    if !active_stop_ids.is_empty()
-        && now.wrapping_sub(LAST_ACTIVE_STOPS_BROADCAST_MS.load(Ordering::Relaxed))
-            < STOP_BROADCAST_INTERVAL_MS
-    {
-        return;
-    }
-
-    active_stop_ids.sort_unstable();
-
-    let frame = Broadcast::ActiveStops(active_stop_ids).into_frame();
-
-    let hash = frame.content_hash();
-    if hash == LAST_ACTIVE_STOPS_HASH.swap(hash, Ordering::Relaxed) {
-        trace!("Active stops unchanged, skipping broadcast");
-        return;
-    }
-
-    LAST_ACTIVE_STOPS_BROADCAST_MS.store(now, Ordering::Relaxed);
-    INITIAL_STATE.update_active_stops(frame.clone()).await;
-
-    app_state.send_transmission(Transmission::BroadcastToAll(frame));
-}
-
 pub async fn fetch_gbfs_stations() -> Result<Vec<GbfsStation>, sqlx::Error> {
     let rows = sqlx::query!(
         "
@@ -350,11 +319,9 @@ pub static SIMPLE_STOPS: LazyLock<RwLock<Vec<MapStop>>> = LazyLock::new(|| RwLoc
 
 static LAST_GBFS_HASH: AtomicU64 = AtomicU64::new(0);
 static LAST_SIMPLE_STOPS_HASH: AtomicU64 = AtomicU64::new(0);
-static LAST_ACTIVE_STOPS_HASH: AtomicU64 = AtomicU64::new(0);
 
 const STOP_BROADCAST_INTERVAL_MS: i64 = 30_000;
 static LAST_SIMPLE_STOPS_BROADCAST_MS: AtomicI64 = AtomicI64::new(0);
-static LAST_ACTIVE_STOPS_BROADCAST_MS: AtomicI64 = AtomicI64::new(0);
 
 fn now_millis() -> i64 {
     SystemTime::now()
@@ -365,7 +332,6 @@ fn now_millis() -> i64 {
 struct ActiveStopsCache {
     trip_keys: HashSet<String>,
     schedule_generation: u64,
-    ids: Vec<String>,
     simple: Vec<MapStop>,
     /// `None` when the last load failed, so that the next rebuild tries again.
     bearings: Option<Arc<HashMap<String, Bearing>>>,
@@ -381,142 +347,134 @@ async fn process_feed(
     let active_stops_feed = feed.clone();
     let active_stops_app_state = app_state.clone();
     let active_stops_task = async {
-        let active_stops = {
-            let start = Instant::now();
-            let current_feed_trip_ids = active_stops_feed
-                .entity
-                .iter()
-                .filter_map(|x| x.vehicle.as_ref())
-                .filter_map(|x| x.trip.as_ref())
-                .map(|x| x.trip_id().to_string())
-                .collect::<HashSet<_>>();
+        let start = Instant::now();
+        let current_feed_trip_ids = active_stops_feed
+            .entity
+            .iter()
+            .filter_map(|x| x.vehicle.as_ref())
+            .filter_map(|x| x.trip.as_ref())
+            .map(|x| x.trip_id().to_string())
+            .collect::<HashSet<_>>();
 
-            trace!(current_feed_trips = ?current_feed_trip_ids.len(), "Updating active trips");
-            let stmts_start = Instant::now();
+        trace!(current_feed_trips = ?current_feed_trip_ids.len(), "Updating active trips");
+        let stmts_start = Instant::now();
 
-            {
-                let tx = Database::pool().begin().await;
-                let mut tx = match tx {
-                    Ok(tx) => tx,
-                    Err(e) => {
-                        error!(?e, "Failed to begin transaction for active trips");
-                        return;
-                    }
-                };
-
-                if let Err(e) = Database::logged(
-                    "delete_live_trips",
-                    sqlx::query!("DELETE FROM live_trips").execute(&mut *tx),
-                )
-                .await
-                {
-                    error!(?e, "Failed to delete live trips");
+        {
+            let tx = Database::pool().begin().await;
+            let mut tx = match tx {
+                Ok(tx) => tx,
+                Err(e) => {
+                    error!(?e, "Failed to begin transaction for active trips");
                     return;
                 }
-
-                let trip_ids = current_feed_trip_ids.iter().cloned().collect::<Vec<_>>();
-                let trip_keys = trip_ids.iter().map(|id| trip_key(id)).collect::<Vec<_>>();
-                if let Err(e) = sqlx::query!(
-                    "INSERT INTO live_trips (trip_id, trip_key)
-                     SELECT * FROM UNNEST($1::text[], $2::text[])",
-                    &trip_ids,
-                    &trip_keys,
-                )
-                .execute(&mut *tx)
-                .await
-                {
-                    error!(?e, "Failed to insert live trips");
-                    return;
-                }
-
-                if let Err(e) = tx.commit().await {
-                    error!(?e, "Failed to commit live trips");
-                    return;
-                }
-            }
-
-            let trip_keys = current_feed_trip_ids
-                .iter()
-                .map(|id| trip_key(id))
-                .collect::<HashSet<_>>();
-            let schedule_generation = crate::proto::gtfs_schedule::data::generation();
-            let unchanged = active_stops_cache.as_ref().is_some_and(|cache| {
-                cache.trip_keys == trip_keys && cache.schedule_generation == schedule_generation
-            });
-            if !unchanged {
-                let stops = Database::logged(
-                    "active_stops",
-                    sqlx::query!(
-                        "SELECT ids.stop_id AS \"stop_id!\", s.stop_name, s.longitude, s.latitude,
-                                s.parent_station
-                         FROM (
-                             SELECT DISTINCT st.stop_id
-                             FROM live_trips lt
-                             JOIN gtfs_stop_times st ON st.trip_key = lt.trip_key
-                         ) ids
-                         LEFT JOIN gtfs_stops s ON s.stop_id = ids.stop_id
-                         ORDER BY ids.stop_id"
-                    )
-                    .fetch_all(&Database::pool()),
-                )
-                .await;
-                let stops = match stops {
-                    Ok(stops) => stops,
-                    Err(e) => {
-                        error!(?e, "Failed to query active stops");
-                        return;
-                    }
-                };
-                let bearings = match active_stops_cache.as_ref() {
-                    Some(cache) if cache.schedule_generation == schedule_generation => {
-                        cache.bearings.clone()
-                    }
-                    _ => match load_stop_bearings().await {
-                        Ok(bearings) => Some(Arc::new(bearings)),
-                        Err(e) => {
-                            error!(?e, "Failed to load stop bearings");
-                            None
-                        }
-                    },
-                };
-                let ids = stops.iter().map(|stop| stop.stop_id.clone()).collect();
-                let simple = stops
-                    .into_iter()
-                    .filter_map(|stop| {
-                        let bearing = bearings
-                            .as_ref()
-                            .and_then(|bearings| bearings.get(&stop.stop_id))
-                            .map(|bearing| bearing.degrees());
-                        let parent_station =
-                            stop.parent_station.filter(|parent| !parent.is_empty());
-                        Some(MapStop {
-                            id: stop.stop_id,
-                            name: stop.stop_name?,
-                            latitude: to_f32(stop.latitude?),
-                            longitude: to_f32(stop.longitude?),
-                            parent_station,
-                            bearing,
-                        })
-                    })
-                    .collect();
-                *active_stops_cache = Some(ActiveStopsCache {
-                    trip_keys,
-                    schedule_generation,
-                    ids,
-                    simple,
-                    bearings,
-                });
-            }
-            let Some(cache) = active_stops_cache.as_ref() else {
-                return;
             };
-            SIMPLE_STOPS.write().await.clone_from(&cache.simple);
-            broadcast_simple_stops(&active_stops_app_state, cache.simple.clone()).await;
-            trace!(took = ?stmts_start.elapsed(), total = ?start.elapsed(), "Updated active trips");
-            cache.ids.clone()
-        };
 
-        broadcast_active_stops(&active_stops_app_state, active_stops).await;
+            if let Err(e) = Database::logged(
+                "delete_live_trips",
+                sqlx::query!("DELETE FROM live_trips").execute(&mut *tx),
+            )
+            .await
+            {
+                error!(?e, "Failed to delete live trips");
+                return;
+            }
+
+            let trip_ids = current_feed_trip_ids.iter().cloned().collect::<Vec<_>>();
+            let trip_keys = trip_ids.iter().map(|id| trip_key(id)).collect::<Vec<_>>();
+            if let Err(e) = sqlx::query!(
+                "INSERT INTO live_trips (trip_id, trip_key)
+                 SELECT * FROM UNNEST($1::text[], $2::text[])",
+                &trip_ids,
+                &trip_keys,
+            )
+            .execute(&mut *tx)
+            .await
+            {
+                error!(?e, "Failed to insert live trips");
+                return;
+            }
+
+            if let Err(e) = tx.commit().await {
+                error!(?e, "Failed to commit live trips");
+                return;
+            }
+        }
+
+        let trip_keys = current_feed_trip_ids
+            .iter()
+            .map(|id| trip_key(id))
+            .collect::<HashSet<_>>();
+        let schedule_generation = crate::proto::gtfs_schedule::data::generation();
+        let unchanged = active_stops_cache.as_ref().is_some_and(|cache| {
+            cache.trip_keys == trip_keys && cache.schedule_generation == schedule_generation
+        });
+        if !unchanged {
+            let stops = Database::logged(
+                "active_stops",
+                sqlx::query!(
+                    "SELECT ids.stop_id AS \"stop_id!\", s.stop_name, s.longitude, s.latitude,
+                            s.parent_station
+                     FROM (
+                         SELECT DISTINCT st.stop_id
+                         FROM live_trips lt
+                         JOIN gtfs_stop_times st ON st.trip_key = lt.trip_key
+                     ) ids
+                     LEFT JOIN gtfs_stops s ON s.stop_id = ids.stop_id
+                     ORDER BY ids.stop_id"
+                )
+                .fetch_all(&Database::pool()),
+            )
+            .await;
+            let stops = match stops {
+                Ok(stops) => stops,
+                Err(e) => {
+                    error!(?e, "Failed to query active stops");
+                    return;
+                }
+            };
+            let bearings = match active_stops_cache.as_ref() {
+                Some(cache) if cache.schedule_generation == schedule_generation => {
+                    cache.bearings.clone()
+                }
+                _ => match load_stop_bearings().await {
+                    Ok(bearings) => Some(Arc::new(bearings)),
+                    Err(e) => {
+                        error!(?e, "Failed to load stop bearings");
+                        None
+                    }
+                },
+            };
+            let simple = stops
+                .into_iter()
+                .filter_map(|stop| {
+                    let bearing = bearings
+                        .as_ref()
+                        .and_then(|bearings| bearings.get(&stop.stop_id))
+                        .map(|bearing| bearing.degrees());
+                    let parent_station = stop.parent_station.filter(|parent| !parent.is_empty());
+                    Some(MapStop {
+                        id: stop.stop_id,
+                        name: stop.stop_name?,
+                        latitude: to_f32(stop.latitude?),
+                        longitude: to_f32(stop.longitude?),
+                        parent_station,
+                        bearing,
+                    })
+                })
+                .collect();
+            *active_stops_cache = Some(ActiveStopsCache {
+                trip_keys,
+                schedule_generation,
+                simple,
+                bearings,
+            });
+        }
+        let Some(cache) = active_stops_cache.as_ref() else {
+            return;
+        };
+        SIMPLE_STOPS.write().await.clone_from(&cache.simple);
+        broadcast_simple_stops(&active_stops_app_state, cache.simple.clone()).await;
+        trace!(took = ?stmts_start.elapsed(), total = ?start.elapsed(), "Updated active trips");
     };
 
     let vehicles_feed = feed;

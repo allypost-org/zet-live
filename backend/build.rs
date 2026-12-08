@@ -34,6 +34,7 @@ fn main() -> Result<()> {
         "StopDepartures",
         "StopTrips",
         "TripList",
+        "TripStopTimes",
     ] {
         config.type_attribute(format!(".zet.v1.{name}"), "#[derive(Eq)]");
     }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT\n                  st.stop_id\n                , st.stop_sequence\n                , st.arrival_time_seconds\n                , s.stop_name\n                , s.latitude\n                , s.longitude\n            FROM gtfs_stop_times st\n            LEFT JOIN gtfs_stops s ON s.stop_id = st.stop_id\n            WHERE st.trip_id = $1\n            ORDER BY st.stop_sequence\n            ",
+  "query": "\n            SELECT\n                  st.stop_id\n                , st.stop_sequence\n                , st.arrival_time_seconds\n                , s.latitude\n                , s.longitude\n            FROM gtfs_stop_times st\n            LEFT JOIN gtfs_stops s ON s.stop_id = st.stop_id\n            WHERE st.trip_id = $1\n            ORDER BY st.stop_sequence\n            ",
   "describe": {
     "columns": [
       {
@@ -38,17 +38,6 @@
       },
       {
         "ordinal": 3,
-        "name": "stop_name",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "gtfs_stops",
-            "name": "stop_name"
-          }
-        }
-      },
-      {
-        "ordinal": 4,
         "name": "latitude",
         "type_info": "Float8",
         "origin": {
@@ -59,7 +48,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 4,
         "name": "longitude",
         "type_info": "Float8",
         "origin": {
@@ -80,9 +69,8 @@
       false,
       true,
       true,
-      true,
       true
     ]
   },
-  "hash": "5675ab2173d4b3adffbcd9f13000dc82347a5603cc21bbfe7c72f81dca85b561"
+  "hash": "2795d86a301b351007e3a3b94a80fef58ce2618567727113990dd631b8bd69b7"
 }

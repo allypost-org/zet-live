@@ -15,8 +15,6 @@ type Options = {
   searchMatchedStopIds: Store["searchMatchedStopIds"];
   baseStops: Store["displayedStops"];
   simpleStops: Store["simpleStops"];
-  activeStopIds: Store["activeStopIds"];
-  showAllStops: boolean;
   nextStopId: string | null;
   selection: Store["selection"];
   stopBoardFlag: boolean;
@@ -27,8 +25,6 @@ export function useRouteStopFeatures({
   searchMatchedStopIds,
   baseStops,
   simpleStops,
-  activeStopIds,
-  showAllStops,
   nextStopId,
   selection,
   stopBoardFlag,
@@ -38,9 +34,6 @@ export function useRouteStopFeatures({
     const filtered = searchMatchedStopIds
       ? baseStops.filter((s) => s.ids.some((id) => searchMatchedStopIds.has(id)))
       : baseStops;
-    const hasActive = activeStopIds.size > 0;
-    const isActive = (ids: string[]) =>
-      showAllStops && hasActive ? ids.some((id) => activeStopIds.has(id)) : true;
 
     if (selection === null) {
       const stops = filtered
@@ -59,7 +52,6 @@ export function useRouteStopFeatures({
               name: station.name,
               isNext: false,
               ids: JSON.stringify([stop.id]),
-              active: isActive([stop.id]),
               ...bearingProperty(stop.bearing),
             },
             geometry: { type: "Point" as const, coordinates: [stop.lng, stop.lat] },
@@ -69,7 +61,7 @@ export function useRouteStopFeatures({
           return [
             ...station.stops.map((stop) => ({
               type: "Feature" as const,
-              properties: { kind: "connector", active: isActive([stop.id]) },
+              properties: { kind: "connector" },
               geometry: {
                 type: "LineString" as const,
                 coordinates: [[stop.lng, stop.lat], center],
@@ -83,7 +75,6 @@ export function useRouteStopFeatures({
                 name: station.name,
                 isNext: false,
                 ids: JSON.stringify(ids),
-                active: isActive(ids),
               },
               geometry: { type: "Point" as const, coordinates: center },
             },
@@ -106,7 +97,6 @@ export function useRouteStopFeatures({
           focused: focusedStopId !== null && stop.ids.includes(focusedStopId),
           ids: JSON.stringify(stop.ids),
           isNext: nextStopId !== null && stop.ids.includes(nextStopId),
-          active: isActive(stop.ids),
           ...bearingProperty(stop.ids.length === 1 ? simpleStops[stop.ids[0]!]?.bearing : null),
         },
         geometry: {
@@ -120,8 +110,6 @@ export function useRouteStopFeatures({
     simpleStops,
     nextStopId,
     searchMatchedStopIds,
-    activeStopIds,
-    showAllStops,
     selection,
     stopBoardFlag,
     focusedStopId,

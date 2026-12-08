@@ -173,7 +173,9 @@ message Coordinate {
 
 // `GET /schedule/trip-info/{trip_id}`
 message TripInfo {
-  repeated string stop_ids = 1;
+  reserved 1;
+  reserved "stop_ids";
+
   // In travel order.
   repeated Coordinate path = 2;
   repeated TripStopTime stop_times = 3;
@@ -182,10 +184,17 @@ message TripInfo {
   bool partial = 4;
 }
 
+// `GET /schedule/trip-stop-times/{trip_id}`
+message TripStopTimes {
+  repeated TripStopTime stop_times = 1;
+}
+
 message TripStopTime {
+  reserved 3;
+  reserved "stop_name";
+
   string stop_id = 1;
   uint32 stop_sequence = 2;
-  string stop_name = 3;
   optional fixed32 arrival_time = 4;
 }
 

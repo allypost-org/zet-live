@@ -366,7 +366,6 @@ async fn handle_client_message(
 async fn send_full_state(user_id: Option<&str>, sender: &mut ClientSender) -> bool {
     let snapshots = [
         INITIAL_STATE.vehicles().await.clone(),
-        INITIAL_STATE.active_stops().await.clone(),
         INITIAL_STATE.notices().await.clone(),
         INITIAL_STATE.gbfs_stations().await.clone(),
         INITIAL_STATE.simple_stops().await.clone(),

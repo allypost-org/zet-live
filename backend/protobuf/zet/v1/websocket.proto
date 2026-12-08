@@ -9,11 +9,13 @@ import "zet/v1/api.proto";
 
 // Each list replaces the previous list of the same kind.
 message ServerMessage {
+  reserved 4;
+  reserved "active_stops";
+
   oneof message {
     VehicleList vehicles = 1;
     GbfsStationList gbfs_stations = 2;
     MapStopList map_stops = 3;
-    ActiveStops active_stops = 4;
     NoticeList notices = 5;
     // Notices for the account that is signed in on this connection.
     NoticeList account_notices = 6;
@@ -21,11 +23,6 @@ message ServerMessage {
     FeatureFlags feature_flags = 8;
     SessionRevoked session_revoked = 9;
   }
-}
-
-// The stops of the trips that are live now.
-message ActiveStops {
-  repeated string stop_ids = 1;
 }
 
 message NoticeList {

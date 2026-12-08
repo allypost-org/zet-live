@@ -34,7 +34,6 @@ impl Frame {
 #[derive(Debug)]
 pub enum Broadcast {
     Vehicles(Vec<Vehicle>),
-    ActiveStops(Vec<String>),
     Notices(Vec<GlobalNotice>),
     /// Per-account notices (full replacement of that account's notice set).
     UserNotices(Vec<GlobalNotice>),
@@ -68,7 +67,6 @@ impl From<Broadcast> for server_message::Message {
             Broadcast::Vehicles(vehicles) => Self::Vehicles(v1::VehicleList {
                 vehicles: vehicles.into_iter().map(Into::into).collect(),
             }),
-            Broadcast::ActiveStops(stop_ids) => Self::ActiveStops(v1::ActiveStops { stop_ids }),
             Broadcast::Notices(notices) => Self::Notices(notices.into()),
             Broadcast::UserNotices(notices) => Self::AccountNotices(notices.into()),
             Broadcast::Toast(toast) => Self::Toast(v1::Toast {

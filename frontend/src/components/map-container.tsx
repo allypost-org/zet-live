@@ -56,7 +56,6 @@ const TOUCH_HIT_PADDING = 8;
 const MOUSE_HIT_PADDING = 2;
 
 /** Zoom at and above which all stops are shown (not just active ones). */
-const ALL_STOPS_MIN_ZOOM = 15;
 
 /**
  * Fraction of the viewport the bottom sheet covers at its default expanded height
@@ -118,8 +117,6 @@ export function MapContainer() {
   const vehicleMoveIntervals = useStore((s) => s.vehicleMoveIntervals);
   const deltaMoveLines = useStore((s) => s.deltaMoveLines);
   const displayedStops = useStore((s) => s.displayedStops);
-  const stopsGroupedAll = useStore((s) => s.stopsGroupedAll);
-  const activeStopIds = useStore((s) => s.activeStopIds);
   const simpleStops = useStore((s) => s.simpleStops);
   const stopBoardFlag = useFeatureFlag("stop_departures");
   const [useSymbols, setUseSymbols] = useState(
@@ -130,9 +127,6 @@ export function MapContainer() {
   }, []);
   const [zoom, setZoom] = useState(12);
   const vehicleMotion = useVehicleMotion(zoom);
-  const showAllStops =
-    stopBoardFlag && selection === null && zoom >= ALL_STOPS_MIN_ZOOM && stopsGroupedAll.length > 0;
-  const baseStops = showAllStops ? stopsGroupedAll : displayedStops;
   const maxBounds = useStore((s) => s.maxBounds);
   const geolocPermission = useGeolocationPermission();
   const searchMatchedVehicleIds = useStore((s) => s.searchMatchedVehicleMapIds);
@@ -328,10 +322,8 @@ export function MapContainer() {
 
   const routeStopsFeatures = useRouteStopFeatures({
     searchMatchedStopIds,
-    baseStops,
+    baseStops: displayedStops,
     simpleStops,
-    activeStopIds,
-    showAllStops,
     nextStopId,
     selection,
     stopBoardFlag,

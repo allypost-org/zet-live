@@ -1,8 +1,9 @@
 use prost::Message;
 
 use super::{
-    SimpleStopsResponse, StopArrivalTime, StopTripsResponse, TripInfo, TripPath, TripStopTime,
+    SimpleStopsResponse, StopArrivalTime, StopTripsResponse, TripPath,
     departures::{DepartureRow, StopDepartures},
+    trip_info::{TripInfo, TripStopTime, TripStopTimes},
 };
 use crate::{
     entity::util::to_f32,
@@ -81,7 +82,6 @@ impl From<TripStopTime> for v1::TripStopTime {
         Self {
             stop_id: stop_time.stop_id,
             stop_sequence: stop_time.stop_sequence.cast_unsigned(),
-            stop_name: stop_time.stop_name,
             arrival_time: stop_time.arrival_time.map(unix_seconds),
         }
     }
@@ -90,10 +90,18 @@ impl From<TripStopTime> for v1::TripStopTime {
 impl IntoProtobuf for TripInfo {
     fn into_protobuf(self) -> Vec<u8> {
         v1::TripInfo {
-            stop_ids: self.stop_ids,
             path: coordinates(self.route),
             stop_times: self.stop_times.into_iter().map(Into::into).collect(),
             partial: self.partial,
+        }
+        .encode_to_vec()
+    }
+}
+
+impl IntoProtobuf for TripStopTimes {
+    fn into_protobuf(self) -> Vec<u8> {
+        v1::TripStopTimes {
+            stop_times: self.stop_times.into_iter().map(Into::into).collect(),
         }
         .encode_to_vec()
     }

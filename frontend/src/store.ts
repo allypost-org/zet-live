@@ -62,8 +62,6 @@ export type StoreState = {
 
   simpleStops: Record<string, StopV1>;
   stopsGrouped: GroupedStop[];
-  stopsGroupedAll: GroupedStop[];
-  activeStopIds: Set<string>;
   stopBounds: [[number, number], [number, number]];
 
   gbfsStations: Map<string, GbfsStationV1>;
@@ -142,8 +140,6 @@ export const useStore = create<StoreState>()(
 
     simpleStops: {},
     stopsGrouped: [],
-    stopsGroupedAll: [],
-    activeStopIds: new Set(),
     stopBounds: DEFAULT_BOUNDS,
 
     gbfsStations: new Map(),

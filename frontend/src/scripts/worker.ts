@@ -21,9 +21,6 @@ type StopGroup = {
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? "/api";
 
-let cachedStops: StopData[] = [];
-let cachedActiveStopIds = new Set<string>();
-let cachedGroupedAll: GroupedStop[] = [];
 let stopsFetchAbort: AbortController | null = null;
 
 function mergedBboxArea(group: StopGroup, stop: StopData) {
@@ -42,7 +39,7 @@ function extendGroup(group: StopGroup, stop: StopData) {
   group.maxLng = Math.max(group.maxLng, stop.lng);
 }
 
-function computeGroupedStops(stops: StopData[], activeStopIds: Set<string> | null): GroupedStop[] {
+function computeGroupedStops(stops: StopData[]): GroupedStop[] {
   const stopsByName: Record<string, StopData[]> = {};
   for (const stop of stops) {
     if (!stopsByName[stop.name]) {
@@ -57,10 +54,6 @@ function computeGroupedStops(stops: StopData[], activeStopIds: Set<string> | nul
     const grouped: StopGroup[] = [];
 
     for (const stop of nameStops) {
-      if (activeStopIds !== null && activeStopIds.size > 0 && !activeStopIds.has(stop.id)) {
-        continue;
-      }
-
       const closeEnough = grouped.find((g) => mergedBboxArea(g, stop) < 1e-7);
 
       if (closeEnough) {
@@ -120,27 +113,11 @@ function toStopData(stop: MapStop): StopData {
 }
 
 function handleProcessedStops(stops: StopData[]): StopsUpdateResponse {
-  cachedStops = stops;
-  const bounds = computeBounds(stops);
-  const active = cachedActiveStopIds.size > 0 ? cachedActiveStopIds : null;
-  cachedGroupedAll = computeGroupedStops(stops, null);
   return {
     type: "stops-update",
     stops,
-    bounds,
-    grouped: computeGroupedStops(stops, active),
-    groupedAll: cachedGroupedAll,
-    activeStopIds: [...cachedActiveStopIds],
-  };
-}
-
-function handleActiveStopIds(activeStopIds: string[]): StopsUpdateResponse {
-  cachedActiveStopIds = new Set(activeStopIds);
-  const active = cachedActiveStopIds.size > 0 ? cachedActiveStopIds : null;
-  return {
-    type: "stops-update",
-    grouped: computeGroupedStops(cachedStops, active),
-    activeStopIds,
+    bounds: computeBounds(stops),
+    grouped: computeGroupedStops(stops),
   };
 }
 
@@ -181,9 +158,6 @@ async function handleProcessMessage(eventData: Blob) {
       case "mapStops":
         postMessage(handleProcessedStops(message.value.stops.map(toStopData)));
         return;
-      case "activeStops":
-        postMessage(handleActiveStopIds(message.value.stopIds));
-        return;
       default:
         postMessage({ type: "processed-message", data: message } satisfies WorkerResponse);
     }
@@ -192,6 +166,9 @@ async function handleProcessMessage(eventData: Blob) {
   }
 }
 
+// A WebSocket connection sends the stops when it opens. The first poll waits, so that a
+// connection that opens on time makes the poll unnecessary.
+const STOPS_FIRST_POLL_DELAY_MS = 10_000;
 const STOPS_POLL_MIN_MS = 60_000;
 const STOPS_POLL_SPREAD_MS = 60_000;
 const STOPS_RETRY_MIN_MS = 5_000;
@@ -246,6 +223,7 @@ function startFetchingStops() {
   const { signal } = abort;
 
   void (async () => {
+    await sleep(STOPS_FIRST_POLL_DELAY_MS, signal);
     while (!signal.aborted) {
       const ok = await fetchAndProcessStops(signal);
       if (signal.aborted) break;

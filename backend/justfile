@@ -111,7 +111,7 @@ sqlx-regenerate:
     # database and leaves this worktree's data alone.
     bash scripts/dev-db.sh reset-scratch
     SQLX_OFFLINE="" \
-    DATABASE_URL="$(just dev-env)" \
+    DATABASE_URL="$(bash scripts/dev-db.sh scratch-url)" \
       cargo sqlx prepare --workspace
 
 migrations-run:

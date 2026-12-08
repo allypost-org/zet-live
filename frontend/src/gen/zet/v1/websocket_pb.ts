@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file zet/v1/websocket.proto.
  */
 export const file_zet_v1_websocket: GenFile = /*@__PURE__*/
-  fileDesc("ChZ6ZXQvdjEvd2Vic29ja2V0LnByb3RvEgZ6ZXQudjEipAMKDVNlcnZlck1lc3NhZ2USJwoIdmVoaWNsZXMYASABKAsyEy56ZXQudjEuVmVoaWNsZUxpc3RIABIwCg1nYmZzX3N0YXRpb25zGAIgASgLMhcuemV0LnYxLkdiZnNTdGF0aW9uTGlzdEgAEigKCW1hcF9zdG9wcxgDIAEoCzITLnpldC52MS5NYXBTdG9wTGlzdEgAEisKDGFjdGl2ZV9zdG9wcxgEIAEoCzITLnpldC52MS5BY3RpdmVTdG9wc0gAEiUKB25vdGljZXMYBSABKAsyEi56ZXQudjEuTm90aWNlTGlzdEgAEi0KD2FjY291bnRfbm90aWNlcxgGIAEoCzISLnpldC52MS5Ob3RpY2VMaXN0SAASHgoFdG9hc3QYByABKAsyDS56ZXQudjEuVG9hc3RIABItCg1mZWF0dXJlX2ZsYWdzGAggASgLMhQuemV0LnYxLkZlYXR1cmVGbGFnc0gAEjEKD3Nlc3Npb25fcmV2b2tlZBgJIAEoCzIWLnpldC52MS5TZXNzaW9uUmV2b2tlZEgAQgkKB21lc3NhZ2UiHwoLQWN0aXZlU3RvcHMSEAoIc3RvcF9pZHMYASADKAkiLQoKTm90aWNlTGlzdBIfCgdub3RpY2VzGAEgAygLMg4uemV0LnYxLk5vdGljZSJMCgZOb3RpY2USCgoCaWQYASABKAkSDAoEdGV4dBgCIAEoCRIoCghzZXZlcml0eRgDIAEoDjIWLnpldC52MS5Ob3RpY2VTZXZlcml0eSJdCgVUb2FzdBIPCgdtZXNzYWdlGAEgASgJEh8KBHR5cGUYAiABKA4yES56ZXQudjEuVG9hc3RUeXBlEhUKCGR1cmF0aW9uGAMgASgNSACIAQFCCwoJX2R1cmF0aW9uIh8KDEZlYXR1cmVGbGFncxIPCgdlbmFibGVkGAEgAygJIhAKDlNlc3Npb25SZXZva2VkIkgKDUNsaWVudE1lc3NhZ2USLAoMYXV0aGVudGljYXRlGAEgASgLMhQuemV0LnYxLkF1dGhlbnRpY2F0ZUgAQgkKB21lc3NhZ2UiPAoMQXV0aGVudGljYXRlEhoKDXNlc3Npb25fdG9rZW4YASABKAlIAIgBAUIQCg5fc2Vzc2lvbl90b2tlbipiCg5Ob3RpY2VTZXZlcml0eRIYChROT1RJQ0VfU0VWRVJJVFlfSU5GTxAAEhsKF05PVElDRV9TRVZFUklUWV9XQVJOSU5HEAESGQoVTk9USUNFX1NFVkVSSVRZX0VSUk9SEAIqZgoJVG9hc3RUeXBlEhMKD1RPQVNUX1RZUEVfSU5GTxAAEhYKElRPQVNUX1RZUEVfU1VDQ0VTUxABEhYKElRPQVNUX1RZUEVfV0FSTklORxACEhQKEFRPQVNUX1RZUEVfRVJST1IQA2IGcHJvdG8z", [file_zet_v1_api]);
+  fileDesc("ChZ6ZXQvdjEvd2Vic29ja2V0LnByb3RvEgZ6ZXQudjEiiwMKDVNlcnZlck1lc3NhZ2USJwoIdmVoaWNsZXMYASABKAsyEy56ZXQudjEuVmVoaWNsZUxpc3RIABIwCg1nYmZzX3N0YXRpb25zGAIgASgLMhcuemV0LnYxLkdiZnNTdGF0aW9uTGlzdEgAEigKCW1hcF9zdG9wcxgDIAEoCzITLnpldC52MS5NYXBTdG9wTGlzdEgAEiUKB25vdGljZXMYBSABKAsyEi56ZXQudjEuTm90aWNlTGlzdEgAEi0KD2FjY291bnRfbm90aWNlcxgGIAEoCzISLnpldC52MS5Ob3RpY2VMaXN0SAASHgoFdG9hc3QYByABKAsyDS56ZXQudjEuVG9hc3RIABItCg1mZWF0dXJlX2ZsYWdzGAggASgLMhQuemV0LnYxLkZlYXR1cmVGbGFnc0gAEjEKD3Nlc3Npb25fcmV2b2tlZBgJIAEoCzIWLnpldC52MS5TZXNzaW9uUmV2b2tlZEgAQgkKB21lc3NhZ2VKBAgEEAVSDGFjdGl2ZV9zdG9wcyItCgpOb3RpY2VMaXN0Eh8KB25vdGljZXMYASADKAsyDi56ZXQudjEuTm90aWNlIkwKBk5vdGljZRIKCgJpZBgBIAEoCRIMCgR0ZXh0GAIgASgJEigKCHNldmVyaXR5GAMgASgOMhYuemV0LnYxLk5vdGljZVNldmVyaXR5Il0KBVRvYXN0Eg8KB21lc3NhZ2UYASABKAkSHwoEdHlwZRgCIAEoDjIRLnpldC52MS5Ub2FzdFR5cGUSFQoIZHVyYXRpb24YAyABKA1IAIgBAUILCglfZHVyYXRpb24iHwoMRmVhdHVyZUZsYWdzEg8KB2VuYWJsZWQYASADKAkiEAoOU2Vzc2lvblJldm9rZWQiSAoNQ2xpZW50TWVzc2FnZRIsCgxhdXRoZW50aWNhdGUYASABKAsyFC56ZXQudjEuQXV0aGVudGljYXRlSABCCQoHbWVzc2FnZSI8CgxBdXRoZW50aWNhdGUSGgoNc2Vzc2lvbl90b2tlbhgBIAEoCUgAiAEBQhAKDl9zZXNzaW9uX3Rva2VuKmIKDk5vdGljZVNldmVyaXR5EhgKFE5PVElDRV9TRVZFUklUWV9JTkZPEAASGwoXTk9USUNFX1NFVkVSSVRZX1dBUk5JTkcQARIZChVOT1RJQ0VfU0VWRVJJVFlfRVJST1IQAipmCglUb2FzdFR5cGUSEwoPVE9BU1RfVFlQRV9JTkZPEAASFgoSVE9BU1RfVFlQRV9TVUNDRVNTEAESFgoSVE9BU1RfVFlQRV9XQVJOSU5HEAISFAoQVE9BU1RfVFlQRV9FUlJPUhADYgZwcm90bzM", [file_zet_v1_api]);
 
 /**
  * Each list replaces the previous list of the same kind.
@@ -41,12 +41,6 @@ export type ServerMessage = Message<"zet.v1.ServerMessage"> & {
      */
     value: MapStopList;
     case: "mapStops";
-  } | {
-    /**
-     * @generated from field: zet.v1.ActiveStops active_stops = 4;
-     */
-    value: ActiveStops;
-    case: "activeStops";
   } | {
     /**
      * @generated from field: zet.v1.NoticeList notices = 5;
@@ -90,25 +84,6 @@ export const ServerMessageSchema: GenMessage<ServerMessage> = /*@__PURE__*/
   messageDesc(file_zet_v1_websocket, 0);
 
 /**
- * The stops of the trips that are live now.
- *
- * @generated from message zet.v1.ActiveStops
- */
-export type ActiveStops = Message<"zet.v1.ActiveStops"> & {
-  /**
-   * @generated from field: repeated string stop_ids = 1;
-   */
-  stopIds: string[];
-};
-
-/**
- * Describes the message zet.v1.ActiveStops.
- * Use `create(ActiveStopsSchema)` to create a new message.
- */
-export const ActiveStopsSchema: GenMessage<ActiveStops> = /*@__PURE__*/
-  messageDesc(file_zet_v1_websocket, 1);
-
-/**
  * @generated from message zet.v1.NoticeList
  */
 export type NoticeList = Message<"zet.v1.NoticeList"> & {
@@ -123,7 +98,7 @@ export type NoticeList = Message<"zet.v1.NoticeList"> & {
  * Use `create(NoticeListSchema)` to create a new message.
  */
 export const NoticeListSchema: GenMessage<NoticeList> = /*@__PURE__*/
-  messageDesc(file_zet_v1_websocket, 2);
+  messageDesc(file_zet_v1_websocket, 1);
 
 /**
  * @generated from message zet.v1.Notice
@@ -150,7 +125,7 @@ export type Notice = Message<"zet.v1.Notice"> & {
  * Use `create(NoticeSchema)` to create a new message.
  */
 export const NoticeSchema: GenMessage<Notice> = /*@__PURE__*/
-  messageDesc(file_zet_v1_websocket, 3);
+  messageDesc(file_zet_v1_websocket, 2);
 
 /**
  * @generated from message zet.v1.Toast
@@ -179,7 +154,7 @@ export type Toast = Message<"zet.v1.Toast"> & {
  * Use `create(ToastSchema)` to create a new message.
  */
 export const ToastSchema: GenMessage<Toast> = /*@__PURE__*/
-  messageDesc(file_zet_v1_websocket, 4);
+  messageDesc(file_zet_v1_websocket, 3);
 
 /**
  * @generated from message zet.v1.FeatureFlags
@@ -198,7 +173,7 @@ export type FeatureFlags = Message<"zet.v1.FeatureFlags"> & {
  * Use `create(FeatureFlagsSchema)` to create a new message.
  */
 export const FeatureFlagsSchema: GenMessage<FeatureFlags> = /*@__PURE__*/
-  messageDesc(file_zet_v1_websocket, 5);
+  messageDesc(file_zet_v1_websocket, 4);
 
 /**
  * The session of this connection is no longer valid.
@@ -213,7 +188,7 @@ export type SessionRevoked = Message<"zet.v1.SessionRevoked"> & {
  * Use `create(SessionRevokedSchema)` to create a new message.
  */
 export const SessionRevokedSchema: GenMessage<SessionRevoked> = /*@__PURE__*/
-  messageDesc(file_zet_v1_websocket, 6);
+  messageDesc(file_zet_v1_websocket, 5);
 
 /**
  * @generated from message zet.v1.ClientMessage
@@ -236,7 +211,7 @@ export type ClientMessage = Message<"zet.v1.ClientMessage"> & {
  * Use `create(ClientMessageSchema)` to create a new message.
  */
 export const ClientMessageSchema: GenMessage<ClientMessage> = /*@__PURE__*/
-  messageDesc(file_zet_v1_websocket, 7);
+  messageDesc(file_zet_v1_websocket, 6);
 
 /**
  * @generated from message zet.v1.Authenticate
@@ -255,7 +230,7 @@ export type Authenticate = Message<"zet.v1.Authenticate"> & {
  * Use `create(AuthenticateSchema)` to create a new message.
  */
 export const AuthenticateSchema: GenMessage<Authenticate> = /*@__PURE__*/
-  messageDesc(file_zet_v1_websocket, 8);
+  messageDesc(file_zet_v1_websocket, 7);
 
 /**
  * @generated from enum zet.v1.NoticeSeverity

@@ -2,13 +2,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use tracing::debug;
 
-use super::TripStopTime;
+use super::trip_info::TripStopTime;
 
 #[derive(Debug, Clone)]
 pub struct ScheduledStop {
     pub stop_id: String,
     pub stop_sequence: i32,
-    pub stop_name: String,
     pub arrival_time_seconds: Option<i64>,
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
@@ -143,7 +142,6 @@ pub fn predict_trip_stop_times(
             TripStopTime {
                 stop_id: s.stop_id,
                 stop_sequence: s.stop_sequence,
-                stop_name: s.stop_name,
                 arrival_time: predicted_arrival,
             }
         })

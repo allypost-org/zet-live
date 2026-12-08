@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO live_trips (trip_id, trip_key)\n                 SELECT * FROM UNNEST($1::text[], $2::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1cb08178ea6b2fcf7a3ca534eadd1228287e5db4d78b024d4953f6bcc9ca6055"
+}

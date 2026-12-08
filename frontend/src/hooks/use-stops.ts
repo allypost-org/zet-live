@@ -10,6 +10,7 @@ import {
   StopDeparturesSchema,
   StopTripsSchema,
   TripInfoSchema,
+  TripStopTimesSchema,
   type GbfsStation,
   type TripStopTime,
   type Vehicle,
@@ -57,22 +58,18 @@ function sameStopIds(a: string[], b: string[]): boolean {
 }
 
 export function handleStopsUpdate(response: StopsUpdateResponse) {
-  if (response.stops) {
-    const stops = response.stops.map((s) => new StopV1(s));
+  const stops = response.stops.map((s) => new StopV1(s));
 
-    useStore.setState({
-      simpleStops: Object.fromEntries(stops.map((stop) => [stop.id, stop])),
-      ...(response.bounds ? { stopBounds: response.bounds } : {}),
-    });
-    updateMaxBounds();
-  }
+  useStore.setState({
+    simpleStops: Object.fromEntries(stops.map((stop) => [stop.id, stop])),
+    stopBounds: response.bounds,
+  });
+  updateMaxBounds();
 
   const state = useStore.getState();
   const useGrouped = state.selection === null;
   useStore.setState({
     stopsGrouped: response.grouped,
-    ...(response.groupedAll ? { stopsGroupedAll: response.groupedAll } : {}),
-    ...(response.activeStopIds ? { activeStopIds: new Set(response.activeStopIds) } : {}),
     displayedStops: useGrouped ? response.grouped : state.displayedStops,
   });
 }
@@ -303,8 +300,8 @@ async function refreshTripStopTimes(tripId: string) {
   };
 
   const result = await apiFetchMessage(
-    `${API_URL}/v1/schedule/trip-info/${tripId}`,
-    TripInfoSchema,
+    `${API_URL}/v1/schedule/trip-stop-times/${tripId}`,
+    TripStopTimesSchema,
     { signal },
   );
 

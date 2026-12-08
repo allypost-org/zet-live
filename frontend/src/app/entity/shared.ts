@@ -20,11 +20,9 @@ export type GroupedStop = {
 
 export type StopsUpdateResponse = {
   type: "stops-update";
-  stops?: StopData[];
-  bounds?: [[number, number], [number, number]];
+  stops: StopData[];
+  bounds: [[number, number], [number, number]];
   grouped: GroupedStop[];
-  groupedAll?: GroupedStop[];
-  activeStopIds?: string[];
 };
 
 export type ProcessedMessageResponse = {

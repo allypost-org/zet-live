@@ -95,9 +95,18 @@ export function useWebSocket() {
 
     worker.addEventListener("message", handler);
 
-    startWorkerStopsFetching(worker);
+    // The WebSocket sends the stops, so poll for them only while it is down.
+    const pollStops = (wsConnected: boolean) => {
+      if (wsConnected) stopWorkerStopsFetching(worker);
+      else startWorkerStopsFetching(worker);
+    };
+    pollStops(useStore.getState().wsConnected);
+    const unsubscribe = useStore.subscribe((state, previous) => {
+      if (state.wsConnected !== previous.wsConnected) pollStops(state.wsConnected);
+    });
 
     return () => {
+      unsubscribe();
       stopWorkerStopsFetching(worker);
       worker.removeEventListener("message", handler);
     };
