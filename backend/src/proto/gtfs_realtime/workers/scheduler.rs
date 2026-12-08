@@ -53,10 +53,57 @@ pub(super) struct Job {
     pub interval: Duration,
 }
 
+enum Slot {
+    Idle(Idle),
+    Pending(Pending),
+}
+
+#[derive(Clone, Copy)]
+struct Idle {
+    last_start: Option<Instant>,
+}
+
+impl Idle {
+    fn start(self, id: JobId, started: Instant, forced: bool) -> Pending {
+        debug_assert!(self.last_start.is_none_or(|last| last <= started));
+        Pending {
+            id,
+            started,
+            forced,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Pending {
     id: JobId,
     started: Instant,
     forced: bool,
+}
+
+impl Pending {
+    fn deadline(&self) -> Instant {
+        self.started + JOB_TIMEOUT
+    }
+
+    const fn idle(self) -> Idle {
+        Idle {
+            last_start: Some(self.started),
+        }
+    }
+
+    fn complete(self, id: JobId, now: Instant) -> Option<(Idle, Completion)> {
+        if self.id != id || now >= self.deadline() {
+            return None;
+        }
+        Some((
+            self.idle(),
+            Completion {
+                elapsed: now - self.started,
+                forced: self.forced,
+            },
+        ))
+    }
 }
 
 pub(super) struct Completion {
@@ -95,21 +142,32 @@ struct Worker {
     source: WorkerSource,
     name: Option<WorkerName>,
     assignments: watch::Sender<Option<Job>>,
-    last_slot: Option<Instant>,
     blocked_until: Option<Instant>,
-    pending: Option<Pending>,
+    slot: Slot,
 }
 
 impl Worker {
+    const fn last_start(&self) -> Option<Instant> {
+        match self.slot {
+            Slot::Idle(idle) => idle.last_start,
+            Slot::Pending(job) => Some(job.started),
+        }
+    }
+
     /// Earliest time at which this worker may fetch again. `None` means now.
     fn ready_at(&self, interval: Duration) -> Option<Instant> {
-        self.last_slot
+        self.last_start()
             .map(|last| last + interval)
             .max(self.blocked_until)
     }
 
     fn is_blocked(&self, now: Instant) -> bool {
         self.blocked_until.is_some_and(|until| until > now)
+    }
+
+    fn cancel(&mut self, pending: Pending) {
+        self.slot = Slot::Idle(pending.idle());
+        self.assignments.send_replace(None);
     }
 }
 
@@ -157,9 +215,8 @@ impl Scheduler {
                 source,
                 name,
                 assignments,
-                last_slot: None,
                 blocked_until: None,
-                pending: None,
+                slot: Slot::Idle(Idle { last_start: None }),
             },
         );
         (id, receiver)
@@ -175,7 +232,7 @@ impl Scheduler {
                 id,
                 name: worker.name.clone(),
                 source: worker.source,
-                status: if worker.pending.is_some() {
+                status: if matches!(worker.slot, Slot::Pending(_)) {
                     WorkerStatus::InProgress
                 } else if self.settings.paused {
                     WorkerStatus::Paused
@@ -194,7 +251,7 @@ impl Scheduler {
     pub fn unregister(&mut self, id: WorkerId) -> bool {
         self.workers
             .remove(&id)
-            .is_some_and(|worker| worker.pending.is_some())
+            .is_some_and(|worker| matches!(worker.slot, Slot::Pending(_)))
     }
 
     pub fn update_settings(&mut self, settings: Settings) -> bool {
@@ -229,8 +286,8 @@ impl Scheduler {
 
     fn cancel_pending(&mut self) {
         for worker in self.workers.values_mut() {
-            if worker.pending.take().is_some() {
-                worker.assignments.send_replace(None);
+            if let Slot::Pending(pending) = worker.slot {
+                worker.cancel(pending);
             }
         }
     }
@@ -253,8 +310,8 @@ impl Scheduler {
         let (&id, worker) = self
             .workers
             .iter()
-            .filter(|(_, worker)| worker.pending.is_none())
-            .min_by_key(|(_, worker)| (worker.ready_at(self.interval), worker.last_slot))?;
+            .filter(|(_, worker)| matches!(worker.slot, Slot::Idle(_)))
+            .min_by_key(|(_, worker)| (worker.ready_at(self.interval), worker.last_start()))?;
         let previous = self.last_slot.filter(|_| !self.forced);
         Some((
             id,
@@ -288,7 +345,7 @@ impl Scheduler {
             .workers
             .iter()
             .filter(|(id, _)| !estimates.contains_key(*id))
-            .map(|(&id, worker)| (worker.ready_at(self.interval), worker.last_slot, id))
+            .map(|(&id, worker)| (worker.ready_at(self.interval), worker.last_start(), id))
             .collect::<Vec<_>>();
         queue.sort_unstable();
         for (ready, _, id) in queue {
@@ -303,8 +360,10 @@ impl Scheduler {
         let timeouts = self
             .workers
             .values()
-            .filter_map(|worker| worker.pending.as_ref())
-            .map(|job| job.started + JOB_TIMEOUT);
+            .filter_map(|worker| match worker.slot {
+                Slot::Idle(_) => None,
+                Slot::Pending(job) => Some(job.deadline()),
+            });
         // The slot spacing shrinks when a block ends.
         let unblocks = self
             .workers
@@ -320,13 +379,10 @@ impl Scheduler {
     pub fn expire(&mut self, now: Instant) -> bool {
         let mut expired = false;
         for worker in self.workers.values_mut() {
-            if worker
-                .pending
-                .as_ref()
-                .is_some_and(|job| now >= job.started + JOB_TIMEOUT)
+            if let Slot::Pending(pending) = worker.slot
+                && now >= pending.deadline()
             {
-                worker.pending = None;
-                worker.assignments.send_replace(None);
+                worker.cancel(pending);
                 expired = true;
             }
         }
@@ -340,6 +396,9 @@ impl Scheduler {
         }
 
         let worker = self.workers.get_mut(&id).expect("candidate is registered");
+        let Slot::Idle(idle) = worker.slot else {
+            unreachable!("candidate has an idle slot");
+        };
         let job = Job {
             id: JobId(self.next_job),
             url: self.settings.url.clone(),
@@ -348,26 +407,19 @@ impl Scheduler {
         self.next_job += 1;
         let forced = std::mem::take(&mut self.forced);
         self.last_slot = Some(now);
-        worker.last_slot = Some(now);
-        worker.pending = Some(Pending {
-            id: job.id,
-            started: now,
-            forced,
-        });
+        worker.slot = Slot::Pending(idle.start(job.id, now, forced));
         worker.assignments.send_replace(Some(job));
         Some(id)
     }
 
     pub fn complete(&mut self, worker: WorkerId, job: JobId, now: Instant) -> Option<Completion> {
         let worker = self.workers.get_mut(&worker)?;
-        let pending = worker.pending.as_ref()?;
-        if pending.id != job || now >= pending.started + JOB_TIMEOUT {
+        let Slot::Pending(pending) = worker.slot else {
             return None;
-        }
-        let elapsed = now - pending.started;
-        let forced = pending.forced;
-        worker.pending = None;
-        Some(Completion { elapsed, forced })
+        };
+        let (idle, completion) = pending.complete(job, now)?;
+        worker.slot = Slot::Idle(idle);
+        Some(completion)
     }
 }
 
@@ -399,12 +451,10 @@ mod tests {
 
     fn assigned(scheduler: &mut Scheduler, now: Instant) -> Option<(WorkerId, JobId)> {
         let worker = scheduler.poll(now)?;
-        let job = scheduler.workers[&worker]
-            .pending
-            .as_ref()
-            .expect("assigned job")
-            .id;
-        Some((worker, job))
+        let super::Slot::Pending(job) = scheduler.workers[&worker].slot else {
+            panic!("expected assigned job");
+        };
+        Some((worker, job.id))
     }
 
     fn run(scheduler: &mut Scheduler, now: Instant) -> Option<WorkerId> {
@@ -569,5 +619,36 @@ mod tests {
 
         scheduler.update_settings(settings(false));
         assert_eq!(scheduler.poll(start + interval * 2), Some(a));
+    }
+
+    #[test]
+    fn expired_results_do_not_clear_the_next_assignment() {
+        let start = Instant::now();
+        let deadline = start + super::JOB_TIMEOUT;
+        let mut scheduler = Scheduler::new(Duration::from_secs(10), settings(false));
+        let (worker, mut assignments) = scheduler.register(WorkerSource::Local, None);
+        assert_eq!(scheduler.poll(start), Some(worker));
+        let first = assignments
+            .borrow_and_update()
+            .as_ref()
+            .expect("first job")
+            .id;
+
+        assert!(scheduler.complete(worker, first, deadline).is_none());
+        assert!(scheduler.expire(deadline));
+        assert!(assignments.has_changed().expect("worker is registered"));
+        assert!(assignments.borrow_and_update().is_none());
+        assert!(!scheduler.expire(deadline));
+        assert!(!assignments.has_changed().expect("worker is registered"));
+
+        assert_eq!(scheduler.poll(deadline), Some(worker));
+        let next = assignments
+            .borrow_and_update()
+            .as_ref()
+            .expect("next job")
+            .id;
+        assert!(scheduler.complete(worker, first, deadline).is_none());
+        assert!(scheduler.complete(worker, next, deadline).is_some());
+        assert!(!assignments.has_changed().expect("worker is registered"));
     }
 }

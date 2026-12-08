@@ -87,10 +87,9 @@ const transformRequest: RequestTransformFunction = (url) =>
 
 export function MapContainer() {
   const mapRef = useRef<MapRef>(null);
-  const [iconsReady, setIconsReady] = useState(false);
   const [styleReady, setStyleReady] = useState(false);
   const iconFontReady = useIconFontReady();
-  const canDrawIcons = iconsReady && iconFontReady;
+  const canDrawIcons = styleReady && iconFontReady;
   const resolvedMapStyleId = themeStore((s) => s.resolvedMapStyleId);
   const [loadedStyle, setLoadedStyle] = useState<{
     id: MapStyleId;
@@ -109,7 +108,6 @@ export function MapContainer() {
 
   useEffect(() => {
     setStyleReady(false);
-    setIconsReady(false);
   }, [resolvedMapStyleId]);
 
   const mapStyle = loadedStyle && loadedStyle.id === resolvedMapStyleId ? loadedStyle.style : null;
@@ -165,7 +163,6 @@ export function MapContainer() {
   const handleMapData = useCallback((e: MapStyleDataEvent | MapSourceDataEvent) => {
     if (e.dataType === "style") {
       setStyleReady(true);
-      setIconsReady(true);
       if (!useStore.getState().mapReady) {
         useStore.setState({ mapReady: true });
       }
@@ -245,7 +242,7 @@ export function MapContainer() {
     "vehicles",
     vehiclesGeoJson,
     vehicleMoves,
-    iconsReady,
+    styleReady,
     vehicleMotion,
     useSymbols,
   );

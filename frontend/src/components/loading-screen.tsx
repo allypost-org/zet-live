@@ -8,6 +8,8 @@ type Step = {
   optional?: boolean;
 };
 
+type LoadingPhase = "loading" | "fading" | "hidden";
+
 const FADE_DURATION = 250;
 const MIN_LOADING_TIME = 150;
 
@@ -43,8 +45,7 @@ export function LoadingScreen() {
   const mapReady = useStore((s) => s.mapReady);
 
   const mountTime = useRef(Date.now());
-  const [fading, setFading] = useState(false);
-  const [hidden, setHidden] = useState(false);
+  const [phase, setPhase] = useState<LoadingPhase>("loading");
 
   const vehiclesLoaded = lastUpdate !== null;
   const stopsLoaded = Object.keys(simpleStops).length > 0;
@@ -64,21 +65,15 @@ export function LoadingScreen() {
     const elapsed = Date.now() - mountTime.current;
     const remaining = Math.max(0, MIN_LOADING_TIME - elapsed);
 
-    if (remaining > 0) {
-      const hideTimer = setTimeout(() => {
-        setHidden(true);
-      }, remaining);
-      return () => {
-        clearTimeout(hideTimer);
-      };
-    }
-
-    const fadeTimer = setTimeout(() => {
-      setFading(true);
-    }, 0);
+    const fadeTimer =
+      remaining === 0
+        ? setTimeout(() => {
+            setPhase((current) => (current === "loading" ? "fading" : current));
+          }, 0)
+        : undefined;
     const hideTimer = setTimeout(() => {
-      setHidden(true);
-    }, FADE_DURATION);
+      setPhase("hidden");
+    }, remaining || FADE_DURATION);
 
     return () => {
       clearTimeout(fadeTimer);
@@ -86,12 +81,16 @@ export function LoadingScreen() {
     };
   }, [allDone]);
 
-  if (hidden) return null;
+  if (phase === "hidden") return null;
 
   return (
     <div
       className="bg-surface fixed inset-0 z-9999 flex items-center justify-center"
-      style={fading ? { transition: `opacity ${FADE_DURATION}ms ease-out`, opacity: 0 } : undefined}
+      style={
+        phase === "fading"
+          ? { transition: `opacity ${FADE_DURATION}ms ease-out`, opacity: 0 }
+          : undefined
+      }
     >
       <div className="flex flex-col items-center gap-6">
         <div className="flex flex-col items-center gap-2">

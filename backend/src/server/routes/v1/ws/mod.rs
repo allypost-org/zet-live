@@ -120,8 +120,7 @@ impl ClientSender {
 async fn handle_admin_notification(
     notification: &AdminNotification,
     addr: IpAddr,
-    user_id: Option<&str>,
-    session_id: Option<&str>,
+    auth: &AuthState,
     sender: &mut ClientSender,
 ) -> bool {
     match notification {
@@ -134,7 +133,7 @@ async fn handle_admin_notification(
             let should_send = match target {
                 NotificationTarget::All => true,
                 NotificationTarget::Ips => ips.contains(&addr),
-                NotificationTarget::Account => account.as_deref() == user_id,
+                NotificationTarget::Account => account.as_deref() == auth.user_id(),
             };
 
             if !should_send {
@@ -147,8 +146,11 @@ async fn handle_admin_notification(
             user_id: target_user,
             session_id: target_session,
         } => {
-            if Some(target_user.as_str()) != user_id || Some(target_session.as_str()) != session_id
-            {
+            if !matches!(
+                auth,
+                AuthState::Authenticated { user_id, session_id }
+                    if user_id == target_user && session_id == target_session
+            ) {
                 return true;
             }
 
@@ -170,8 +172,7 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
     let (sink, mut receiver) = stream.split();
     let mut sender = ClientSender { sink, format };
 
-    let mut user_id = None;
-    let mut session_id = None;
+    let mut auth = AuthState::Unauthenticated;
     let mut flag_rx = state.flag_changes.subscribe();
     // Subscribe before the initial snapshot. A receiver only sees transmissions
     // published after it subscribes, so subscribing later would lose anything
@@ -184,7 +185,7 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
         cleanup_connection(addr).await;
         return;
     }
-    if !send_feature_flags(user_id.as_deref(), &mut sender).await {
+    if !send_feature_flags(auth.user_id(), &mut sender).await {
         cleanup_connection(addr).await;
         return;
     }
@@ -203,7 +204,7 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
                     break;
                 }
                 flag_rx.borrow_and_update();
-                if !send_feature_flags(user_id.as_deref(), &mut sender).await {
+                if !send_feature_flags(auth.user_id(), &mut sender).await {
                     break;
                 }
             }
@@ -224,7 +225,7 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
                     Err(broadcast::error::RecvError::Lagged(count)) => {
                         warn!(count, "Transmission channel lagged, resending full state");
                         drain_transmissions(&mut transmission_rx);
-                        if !send_full_state(user_id.as_deref(), &mut sender).await {
+                        if !send_full_state(auth.user_id(), &mut sender).await {
                             break;
                         }
                         continue;
@@ -235,7 +236,7 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
                     }
                 };
 
-                if !handle_transmission(&transmission, addr, user_id.as_deref(), &mut sender).await {
+                if !handle_transmission(&transmission, addr, auth.user_id(), &mut sender).await {
                     break;
                 }
             }
@@ -255,8 +256,7 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
                 if !handle_admin_notification(
                     &notification,
                     addr,
-                    user_id.as_deref(),
-                    session_id.as_deref(),
+                    &auth,
                     &mut sender,
                 )
                 .await
@@ -272,17 +272,8 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
                             continue;
                         };
                         if let Some(new_state) = handle_client_message(message, addr, &mut sender).await {
-                            match new_state {
-                                AuthState::Authenticated { user_id: uid, session_id: sid } => {
-                                    user_id = Some(uid);
-                                    session_id = Some(sid);
-                                }
-                                AuthState::Unauthenticated => {
-                                    user_id = None;
-                                    session_id = None;
-                                }
-                            }
-                            if !send_feature_flags(user_id.as_deref(), &mut sender).await {
+                            auth = new_state;
+                            if !send_feature_flags(auth.user_id(), &mut sender).await {
                                 break;
                             }
                         }
@@ -362,6 +353,16 @@ enum AuthState {
     Authenticated { user_id: String, session_id: String },
     Unauthenticated,
 }
+
+impl AuthState {
+    fn user_id(&self) -> Option<&str> {
+        match self {
+            Self::Authenticated { user_id, .. } => Some(user_id),
+            Self::Unauthenticated => None,
+        }
+    }
+}
+
 async fn handle_client_message(
     message: ClientMessage,
     addr: IpAddr,
