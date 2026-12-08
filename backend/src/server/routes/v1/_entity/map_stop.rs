@@ -11,8 +11,7 @@ pub struct MapStop {
     pub bearing: Option<u16>,
 }
 
-/// Serializes as a positional array. The order must match `simpleStops` in the
-/// frontend `v1MessageSchema`.
+/// Serializes as a positional array in JSON responses.
 impl Serialize for MapStop {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where

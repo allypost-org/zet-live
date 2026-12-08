@@ -1,9 +1,6 @@
-use crate::{
-    entity::util::{mixed_value::MixedValue, to_f32},
-    proto::{
-        gtfs_realtime::data::transit_realtime::VehiclePosition,
-        gtfs_schedule::data::geo::{Bearing, LatLng},
-    },
+use crate::proto::{
+    gtfs_realtime::data::transit_realtime::VehiclePosition,
+    gtfs_schedule::data::geo::{Bearing, LatLng},
 };
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -38,49 +35,6 @@ pub struct Vehicle {
     /// Shape points between the previous and the current position, in travel order.
     #[serde(skip)]
     pub path: Vec<LatLng>,
-}
-
-impl Vehicle {
-    pub fn to_simple(&self) -> Vec<MixedValue> {
-        vec![
-            self.id.clone().into(),
-            self.route_id.clone().into(),
-            self.trip_id.clone().into(),
-            to_f32(self.latitude).into(),
-            to_f32(self.longitude).into(),
-            self.prev_latitude
-                .map_or(MixedValue::null(), |v| to_f32(v).into()),
-            self.prev_longitude
-                .map_or(MixedValue::null(), |v| to_f32(v).into()),
-            self.next_stop_id
-                .as_deref()
-                .map_or(MixedValue::null(), MixedValue::from),
-            self.next_stop_sequence
-                .map_or(MixedValue::null(), MixedValue::U32),
-            self.next_stop_arrival_delay
-                .map_or(MixedValue::null(), MixedValue::I32),
-            self.next_stop_arrival_time
-                .map_or(MixedValue::null(), |v| MixedValue::U64(v.cast_unsigned())),
-            self.bearing
-                .map_or(MixedValue::null(), |v| MixedValue::U32(v.into())),
-            self.route_long_name
-                .as_deref()
-                .map_or(MixedValue::null(), MixedValue::from),
-            self.trip_headsign
-                .as_deref()
-                .map_or(MixedValue::null(), MixedValue::from),
-            if self.path.is_empty() {
-                MixedValue::null()
-            } else {
-                MixedValue::F32List(
-                    self.path
-                        .iter()
-                        .flat_map(|point| [to_f32(point.lng), to_f32(point.lat)])
-                        .collect(),
-                )
-            },
-        ]
-    }
 }
 
 impl TryFrom<VehiclePosition> for Vehicle {

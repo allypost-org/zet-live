@@ -78,10 +78,7 @@ pub async fn send_notification(payload: ToastPayload) {
         toast_type: payload.toast_type,
         duration: payload.duration,
     });
-    let Ok(frame) = toast.into_frame() else {
-        tracing::warn!("Failed to serialize toast payload");
-        return;
-    };
+    let frame = toast.into_frame();
 
     let notification = Arc::new(AdminNotification::Toast {
         frame,

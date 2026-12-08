@@ -64,8 +64,7 @@ pub fn create_v1_router() -> Router {
         .route("/version", get(app::get_version))
         .route("/vehicles", get(vehicles::get_all))
         .route("/feed", get(feed::get_feed))
-        .route("/ws", get(ws::cbor_handler))
-        .route("/ws/protobuf", get(ws::protobuf_handler))
+        .route("/ws/protobuf", get(ws::handler))
         .route("/gbfs/stations", get(gbfs::get_stations))
         .route("/capabilities", get(capabilities::get_capabilities))
         .route("/auth/{provider}/start", get(auth::start))
@@ -190,9 +189,7 @@ pub static INITIAL_STATE: LazyLock<Arc<InitialState>> =
 static V1_APP_STATE: OnceLock<Arc<V1AppState>> = OnceLock::new();
 
 pub async fn broadcast_notices(notices: &[GlobalNotice]) {
-    let Ok(frame) = Broadcast::Notices(notices.to_vec()).into_frame() else {
-        return;
-    };
+    let frame = Broadcast::Notices(notices.to_vec()).into_frame();
 
     // Stored even when empty: an emptied notice list is a real state that a
     // connection recovering from lag has to be told about.
@@ -251,13 +248,7 @@ async fn broadcast_gbfs_snapshot(app_state: &Arc<V1AppState>) {
 
     trace!(stations = stations.len(), "Building GBFS snapshot");
 
-    let frame = match Broadcast::GbfsStations(stations).into_frame() {
-        Ok(frame) => frame,
-        Err(e) => {
-            error!(?e, "Failed to serialize GBFS stations");
-            return;
-        }
-    };
+    let frame = Broadcast::GbfsStations(stations).into_frame();
 
     let hash = frame.content_hash();
     if hash == LAST_GBFS_HASH.swap(hash, Ordering::Relaxed) {
@@ -279,13 +270,7 @@ async fn broadcast_simple_stops(app_state: &Arc<V1AppState>, stops: Vec<MapStop>
         return;
     }
 
-    let frame = match Broadcast::SimpleStops(stops).into_frame() {
-        Ok(frame) => frame,
-        Err(e) => {
-            error!(?e, "Failed to serialize simple stops");
-            return;
-        }
-    };
+    let frame = Broadcast::SimpleStops(stops).into_frame();
 
     let hash = frame.content_hash();
     if hash == LAST_SIMPLE_STOPS_HASH.swap(hash, Ordering::Relaxed) {
@@ -310,13 +295,7 @@ async fn broadcast_active_stops(app_state: &Arc<V1AppState>, mut active_stop_ids
 
     active_stop_ids.sort_unstable();
 
-    let frame = match Broadcast::ActiveStops(active_stop_ids).into_frame() {
-        Ok(frame) => frame,
-        Err(e) => {
-            error!(?e, "Failed to serialize active stops");
-            return;
-        }
-    };
+    let frame = Broadcast::ActiveStops(active_stop_ids).into_frame();
 
     let hash = frame.content_hash();
     if hash == LAST_ACTIVE_STOPS_HASH.swap(hash, Ordering::Relaxed) {
@@ -692,11 +671,7 @@ async fn process_feed(
             tokio::task::spawn_blocking(move || Broadcast::Vehicles(vehicles).into_frame()).await;
 
         let frame = match frame {
-            Ok(Ok(frame)) => frame,
-            Ok(Err(e)) => {
-                error!(?e, "Error serializing vehicles");
-                return;
-            }
+            Ok(frame) => frame,
             Err(e) => {
                 error!(?e, "Error joining thread");
                 return;
@@ -755,9 +730,7 @@ pub enum Transmission {
 
 /// Push a per-account notice update to a single account's connections.
 pub fn send_user_notice(user_id: &str, notices: &[GlobalNotice]) {
-    let Ok(frame) = Broadcast::UserNotices(notices.to_vec()).into_frame() else {
-        return;
-    };
+    let frame = Broadcast::UserNotices(notices.to_vec()).into_frame();
     if let Some(state) = V1_APP_STATE.get() {
         state.send_transmission(Transmission::UserNotice {
             user_id: user_id.to_string(),

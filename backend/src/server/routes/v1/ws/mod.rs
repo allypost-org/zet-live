@@ -9,7 +9,7 @@ use axum::{
     body::Bytes,
     extract::{
         State, WebSocketUpgrade,
-        ws::{Message, Utf8Bytes, WebSocket},
+        ws::{Message, WebSocket},
     },
     response::IntoResponse,
 };
@@ -22,7 +22,7 @@ use tokio::{
 };
 use tracing::{debug, error, trace, warn};
 
-use self::message::{Broadcast, Frame, WireFormat};
+use self::message::{Broadcast, Frame};
 use super::{
     INITIAL_STATE, V1AppState,
     admin_notifications::{AdminNotification, NotificationTarget, get_admin_notification_receiver},
@@ -34,86 +34,49 @@ pub mod message;
 pub static WS_CONNECTIONS: LazyLock<Arc<RwLock<HashMap<IpAddr, u32>>>> =
     LazyLock::new(|| Arc::new(RwLock::new(HashMap::new())));
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(tag = "t", content = "d", rename_all = "kebab-case")]
+#[derive(Debug)]
 enum ClientMessage {
     Auth(Option<String>),
 }
 
-#[derive(Debug, serde::Deserialize)]
-struct ClientEnvelope {
-    #[serde(rename = "v")]
-    version: u64,
-    #[serde(flatten)]
-    message: ClientMessage,
-}
-
-const CLIENT_PROTOCOL_VERSION: u64 = 1;
-
 impl ClientMessage {
-    fn parse(message: &Message, format: WireFormat) -> Option<Self> {
-        match (format, message) {
-            (WireFormat::Cbor, Message::Text(text)) => {
-                let envelope = serde_json::from_str::<ClientEnvelope>(text).ok()?;
-                (envelope.version == CLIENT_PROTOCOL_VERSION).then_some(envelope.message)
-            }
-            (WireFormat::Protobuf, Message::Binary(bytes)) => {
-                match v1::ClientMessage::decode(bytes.clone()).ok()?.message? {
-                    v1::client_message::Message::Authenticate(auth) => {
-                        Some(Self::Auth(auth.session_token))
-                    }
-                }
-            }
-            _ => None,
+    fn parse(message: &Message) -> Option<Self> {
+        let Message::Binary(bytes) = message else {
+            return None;
+        };
+        match v1::ClientMessage::decode(bytes.clone()).ok()?.message? {
+            v1::client_message::Message::Authenticate(auth) => Some(Self::Auth(auth.session_token)),
         }
     }
 }
 
-/// Serves browser tabs that still run the previous frontend.
-pub async fn cbor_handler(
+pub async fn handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<V1AppState>>,
     ClientIp(ip): ClientIp,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |stream| websocket(stream, ip, state, WireFormat::Cbor))
-}
-
-pub async fn protobuf_handler(
-    ws: WebSocketUpgrade,
-    State(state): State<Arc<V1AppState>>,
-    ClientIp(ip): ClientIp,
-) -> impl IntoResponse {
-    ws.on_upgrade(move |stream| websocket(stream, ip, state, WireFormat::Protobuf))
+    ws.on_upgrade(move |stream| websocket(stream, ip, state))
 }
 
 /// The sending half of a connection.
 struct ClientSender {
     sink: SplitSink<WebSocket, Message>,
-    format: WireFormat,
 }
 
 impl ClientSender {
     async fn send(&mut self, frame: &Frame) -> Result<(), axum::Error> {
-        self.sink
-            .send(Message::Binary(frame.bytes(self.format)))
-            .await
+        self.sink.send(Message::Binary(frame.bytes())).await
     }
 
     async fn send_session_revoked(&mut self) -> Result<(), axum::Error> {
-        let message = match self.format {
-            WireFormat::Cbor => Message::Text(Utf8Bytes::from_static(
-                r#"{"v":1,"d":{"sessionRevoked":true}}"#,
+        let message = v1::ServerMessage {
+            message: Some(v1::server_message::Message::SessionRevoked(
+                v1::SessionRevoked {},
             )),
-            WireFormat::Protobuf => {
-                let message = v1::ServerMessage {
-                    message: Some(v1::server_message::Message::SessionRevoked(
-                        v1::SessionRevoked {},
-                    )),
-                };
-                Message::Binary(message.encode_to_vec().into())
-            }
         };
-        self.sink.send(message).await
+        self.sink
+            .send(Message::Binary(message.encode_to_vec().into()))
+            .await
     }
 }
 
@@ -160,7 +123,7 @@ async fn handle_admin_notification(
 }
 
 #[allow(clippy::too_many_lines)]
-async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, format: WireFormat) {
+async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>) {
     trace!(?stream, "Websocket opened");
     debug!(?addr, "Websocket opened");
     WS_CONNECTIONS
@@ -170,7 +133,7 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
         .and_modify(|x| *x += 1)
         .or_insert(1);
     let (sink, mut receiver) = stream.split();
-    let mut sender = ClientSender { sink, format };
+    let mut sender = ClientSender { sink };
 
     let mut auth = AuthState::Unauthenticated;
     let mut flag_rx = state.flag_changes.subscribe();
@@ -267,7 +230,7 @@ async fn websocket(stream: WebSocket, addr: IpAddr, state: Arc<V1AppState>, form
             msg = receiver.next() => {
                 match msg {
                     Some(Ok(message @ (Message::Text(_) | Message::Binary(_)))) => {
-                        let Some(message) = ClientMessage::parse(&message, format) else {
+                        let Some(message) = ClientMessage::parse(&message) else {
                             warn!(?addr, "Malformed client message");
                             continue;
                         };
@@ -332,11 +295,7 @@ fn drain_transmissions(rx: &mut broadcast::Receiver<Arc<Transmission>>) {
 
 async fn send_feature_flags(user_id: Option<&str>, sender: &mut ClientSender) -> bool {
     let flags = Broadcast::FeatureFlags(crate::feature_flags::enabled_map(user_id));
-    let Ok(frame) = flags.into_frame() else {
-        warn!("Failed to serialize feature-flags broadcast");
-        return false;
-    };
-    sender.send(&frame).await.is_ok()
+    sender.send(&flags.into_frame()).await.is_ok()
 }
 
 async fn cleanup_connection(addr: IpAddr) {
@@ -435,8 +394,7 @@ async fn send_user_notices(sender: &mut ClientSender, user_id: &str) -> Result<(
     if notices.is_empty() {
         return Ok(());
     }
-    let Ok(frame) = Broadcast::UserNotices(notices).into_frame() else {
-        return Ok(());
-    };
-    sender.send(&frame).await
+    sender
+        .send(&Broadcast::UserNotices(notices).into_frame())
+        .await
 }

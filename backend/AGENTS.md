@@ -59,12 +59,12 @@ Run recipes from `backend/`, or use `just backend <args>` from the root.
 
 ## Component boundaries
 
-- Public REST routes live in `src/server/routes/v1/`. `/api/v1/ws/protobuf` serves the frontend. `/api/v1/ws` sends the same data as CBOR for open tabs with an older frontend.
+- Public REST routes live in `src/server/routes/v1/`. `/api/v1/ws/protobuf` serves the frontend.
 - The admin API and SPA use a separate listener in `src/admin/`. Both `ADMIN_KEY` and `ADMIN_BIND_TO` are required.
 - OAuth provider configuration lives in the `auth_providers` table and is managed through the admin API. Enabling auth requires `APP_URL`.
 - Keep admin response shapes consistent with `frontend-admin/src/entity/schemas.ts`.
 - Database timestamps use `timestamptz`. `src/database/time.rs` bridges sqlx's `time` values to `jiff`.
-- `JsonOrAccept` responses also support CBOR and protobuf. Define their protobuf messages in `protobuf/zet/v1/api.proto` and implement `IntoProtobuf`.
+- `JsonOrAccept` responses also support protobuf. Define their protobuf messages in `protobuf/zet/v1/api.proto` and implement `IntoProtobuf`.
 - After changing `protobuf/zet/`, build the frontend and commit the updated TypeScript types in `frontend/src/gen/`.
 - GTFS-RT protobuf definitions live in `protobuf/`. `build.rs` generates Rust code in `OUT_DIR`; edit the definitions, not generated output.
 - Feature-flag definitions live in `src/feature_flags.rs`. Public capabilities and WebSocket updates expose enabled flags to users.

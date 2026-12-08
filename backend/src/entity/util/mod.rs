@@ -1,4 +1,3 @@
-pub mod mixed_value;
 pub mod versioned;
 
 /// Reduces a coordinate or distance for a response. The error of a coordinate in

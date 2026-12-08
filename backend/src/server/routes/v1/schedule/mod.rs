@@ -202,7 +202,6 @@ pub async fn get_simple_stops(headers: HeaderMap) -> impl IntoResponse {
     .into_response()
 }
 
-/// A typed response, so that a `None` arrival time encodes as `null` in CBOR.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StopTripsResponse {

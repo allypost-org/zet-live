@@ -1,17 +1,13 @@
 use std::{
     collections::HashMap,
-    convert::Infallible,
     hash::{DefaultHasher, Hash, Hasher},
 };
 
 use axum::body::Bytes;
-use minicbor_serde::error::EncodeError;
 use prost::Message;
-use serde::{Serialize, Serializer};
 
 use crate::{
     admin::settings::GlobalNotice,
-    entity::util::versioned::Versioned,
     proto::api::v1::{self, server_message},
     server::routes::v1::{
         _entity::{gbfs::GbfsStation, map_stop::MapStop, vehicle::Vehicle},
@@ -19,26 +15,13 @@ use crate::{
     },
 };
 
-/// The wire format of one WebSocket connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WireFormat {
-    Cbor,
-    Protobuf,
-}
-
-/// A server message in every wire format, so that connections share the bytes.
+/// An encoded server message, so that connections share the bytes.
 #[derive(Debug, Clone, Hash)]
-pub struct Frame {
-    cbor: Bytes,
-    protobuf: Bytes,
-}
+pub struct Frame(Bytes);
 
 impl Frame {
-    pub fn bytes(&self, format: WireFormat) -> Bytes {
-        match format {
-            WireFormat::Cbor => self.cbor.clone(),
-            WireFormat::Protobuf => self.protobuf.clone(),
-        }
+    pub fn bytes(&self) -> Bytes {
+        self.0.clone()
     }
 
     pub fn content_hash(&self) -> u64 {
@@ -48,59 +31,35 @@ impl Frame {
     }
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub enum Broadcast {
-    Vehicles(#[serde(serialize_with = "vehicle_rows")] Vec<Vehicle>),
+    Vehicles(Vec<Vehicle>),
     ActiveStops(Vec<String>),
     Notices(Vec<GlobalNotice>),
     /// Per-account notices (full replacement of that account's notice set).
     UserNotices(Vec<GlobalNotice>),
     Toast(ToastData),
-    GbfsStations(#[serde(serialize_with = "gbfs_station_rows")] Vec<GbfsStation>),
+    GbfsStations(Vec<GbfsStation>),
     SimpleStops(Vec<MapStop>),
     /// The connection's full feature-flag set (only enabled flags, mapped to
     /// `true`). Whole-map replacement.
     FeatureFlags(HashMap<String, bool>),
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct ToastData {
     pub message: String,
-    #[serde(rename = "type")]
     pub toast_type: ToastType,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<u32>,
 }
 
 impl Broadcast {
-    pub fn into_frame(self) -> Result<Frame, EncodeError<Infallible>> {
-        let versioned = Versioned::new(1, self);
-        let cbor = minicbor_serde::to_vec(&versioned)?.into();
-        let protobuf = v1::ServerMessage {
-            message: Some(versioned.data.into()),
+    pub fn into_frame(self) -> Frame {
+        let message = v1::ServerMessage {
+            message: Some(self.into()),
         };
-
-        Ok(Frame {
-            cbor,
-            protobuf: protobuf.encode_to_vec().into(),
-        })
+        Frame(message.encode_to_vec().into())
     }
-}
-
-fn vehicle_rows<S>(vehicles: &[Vehicle], serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    serializer.collect_seq(vehicles.iter().map(Vehicle::to_simple))
-}
-
-fn gbfs_station_rows<S>(stations: &[GbfsStation], serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    serializer.collect_seq(stations.iter().map(GbfsStation::to_simple))
 }
 
 impl From<Broadcast> for server_message::Message {

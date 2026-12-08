@@ -16,8 +16,7 @@ pub trait IntoProtobuf {
     fn into_protobuf(self) -> Vec<u8>;
 }
 
-/// Responds with CBOR or protobuf when the `Accept` header prefers it, otherwise
-/// with JSON.
+/// Responds with protobuf when the `Accept` header prefers it, otherwise with JSON.
 pub struct JsonOrAccept<T>(pub T, pub HeaderMap);
 
 impl<T> IntoResponse for JsonOrAccept<T>
@@ -27,7 +26,6 @@ where
     fn into_response(self) -> Response {
         match Format::from_headers(&self.1) {
             Format::Json => into_json_response(self.0),
-            Format::Cbor => into_cbor_response(self.0),
             Format::Protobuf => (
                 [(
                     header::CONTENT_TYPE,
@@ -43,7 +41,6 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
     Json,
-    Cbor,
     Protobuf,
 }
 
@@ -67,7 +64,6 @@ impl Format {
     fn from_mime(mime: &Mime) -> Option<Self> {
         match mime.essence_str() {
             "application/json" => Some(Self::Json),
-            "application/cbor" => Some(Self::Cbor),
             "application/protobuf" | "application/x-protobuf" => Some(Self::Protobuf),
             _ => None,
         }
@@ -94,24 +90,6 @@ where
     }
 }
 
-fn into_cbor_response<T>(value: T) -> Response
-where
-    T: Serialize,
-{
-    let mut v = Vec::with_capacity(128);
-    match value.serialize(&mut minicbor_serde::Serializer::new(&mut v)) {
-        Ok(()) => (
-            [(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/cbor"),
-            )],
-            v,
-        )
-            .into_response(),
-        Err(err) => ApiError::internal(err.to_string()).into_response(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,13 +97,13 @@ mod tests {
     #[test]
     fn format_follows_the_accept_header() {
         for (accept, expected) in [
-            ("application/cbor,application/json", Format::Cbor),
-            ("text/html, application/cbor", Format::Cbor),
+            ("text/html, application/x-protobuf", Format::Protobuf),
+            ("application/cbor, application/json", Format::Json),
             (
                 "application/json;q=0.5, application/x-protobuf",
                 Format::Protobuf,
             ),
-            ("application/cbor;q=0, */*", Format::Json),
+            ("application/protobuf;q=0, */*", Format::Json),
             ("application/json, text/plain, */*", Format::Json),
             // Some Java clients send this invalid `*` by default.
             ("text/html, *; q=.2, */*; q=.2", Format::Json),
