@@ -111,12 +111,21 @@ export function handleVehicles(vehicles: Vehicle[]) {
   }
 
   const state = useStore.getState();
-  const selection = state.selection;
+  let selection = state.selection;
   let vehicleSelection = state.vehicleSelection;
 
   if (selection?.type === "vehicle" && vehicleSelection) {
     const vehicle = newMap.get(vehicleMapKey(selection.id));
-    if (vehicle && vehicle.tripId === selection.tripId) {
+    if (vehicle?.tripId && vehicle.tripId !== selection.tripId) {
+      // The vehicle started another trip. The new selection loads the data of that trip.
+      selection = { ...selection, tripId: vehicle.tripId };
+      vehicleSelection = {
+        ...vehicleSelection,
+        route: null,
+        tripStopTimes: null,
+        fetchError: null,
+      };
+    } else if (vehicle?.tripId) {
       const patched = patchTripStopTimesFromVehicle(
         vehicleSelection.tripStopTimes,
         vehicle.nextStopSequence,
@@ -142,6 +151,7 @@ export function handleVehicles(vehicles: Vehicle[]) {
       [maxLng, maxLat],
     ],
     deltaMoveLines: locationPairs,
+    ...(selection !== state.selection ? { selection } : {}),
     ...(vehicleSelection !== state.vehicleSelection ? { vehicleSelection } : {}),
   });
   updateMaxBounds();

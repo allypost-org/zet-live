@@ -269,4 +269,8 @@ export const hr = define<typeof en>({
   "update.refresh": "Osvježi odmah",
   "update.refreshHint": "Osvježi stranicu za učitavanje najnovije verzije.",
   "vehicle.follow": "Prati",
+  "vehicle.next": "Sljedeće",
+  "vehicle.nextOnLine": "Sljedeće vozilo na liniji {route}, iza ovoga",
+  "vehicle.previous": "Prethodno",
+  "vehicle.previousOnLine": "Prethodno vozilo na liniji {route}, ispred ovoga",
 });

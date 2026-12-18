@@ -267,4 +267,8 @@ export const en = define({
   "update.refresh": "Refresh now",
   "update.refreshHint": "Refresh the page to load the latest version.",
   "vehicle.follow": "Follow",
+  "vehicle.next": "Next",
+  "vehicle.nextOnLine": "Next vehicle on line {route}, behind this one",
+  "vehicle.previous": "Previous",
+  "vehicle.previousOnLine": "Previous vehicle on line {route}, ahead of this one",
 });

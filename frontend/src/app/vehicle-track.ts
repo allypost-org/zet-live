@@ -37,7 +37,8 @@ export type Track = {
  */
 const MIN_HEADING_DISTANCE = 1.8e-5;
 
-function distance(a: Position, b: Position): number {
+/** Distance between two positions, in degrees of latitude. */
+export function distance(a: Position, b: Position): number {
   const lngScale = Math.cos((a[1] * Math.PI) / 180);
   return Math.hypot((b[0] - a[0]) * lngScale, b[1] - a[1]);
 }

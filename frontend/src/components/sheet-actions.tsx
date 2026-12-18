@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { getT } from "@/i18n";
 
-const ICON_PROPS = {
+export const ICON_PROPS = {
   xmlns: "http://www.w3.org/2000/svg",
   width: 14,
   height: 14,
@@ -44,7 +44,7 @@ export function FitAllIcon() {
   );
 }
 
-const ACTION_BUTTON_CLASS =
+export const ACTION_BUTTON_CLASS =
   "bg-surface-dim text-on-surface-muted hover:bg-surface-hover flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors disabled:pointer-events-none disabled:opacity-40";
 
 export type SheetAction = {
