@@ -1,7 +1,5 @@
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect } from "react";
 import { useStore } from "@/store";
-
-const DEBOUNCE_MS = 300;
 
 function buildUrlParams(): string {
   const { selection, vehicleSelection } = useStore.getState();
@@ -20,6 +18,33 @@ function buildUrlParams(): string {
   }
 
   return params.toString();
+}
+
+/** The selected item in the URL, without state such as the trip and the follow mode. */
+function selectionKey(params: URLSearchParams): string {
+  const vehicle = params.get("vehicle");
+  if (vehicle) return `vehicle:${vehicle}`;
+  const stops = params.getAll("stop");
+  if (stops.length > 0) return `stop:${stops.sort().join(",")}`;
+  const station = params.get("station");
+  return station ? `station:${station}` : "";
+}
+
+/**
+ * Writes the selection to the URL. A different item gets a new history entry. A change to
+ * the same item replaces the entry. After Back or Forward, the URL already matches.
+ */
+function writeUrl() {
+  const current = new URLSearchParams(location.search);
+  const search = buildUrlParams();
+  if (search === current.toString()) return;
+
+  const url = `${location.pathname}${search ? `?${search}` : ""}${location.hash}`;
+  if (selectionKey(new URLSearchParams(search)) === selectionKey(current)) {
+    history.replaceState(null, "", url);
+  } else {
+    history.pushState(null, "", url);
+  }
 }
 
 function applyUrlParams(params: URLSearchParams) {
@@ -42,61 +67,24 @@ function applyUrlParams(params: URLSearchParams) {
 }
 
 export function useUrlSync() {
-  const isRestoringRef = useRef(false);
   const initializedRef = useRef(false);
-  const debounceRef = useRef<number | null>(null);
 
   const selection = useStore((s) => s.selection);
   const followEnabled = useStore((s) => s.vehicleSelection?.followEnabled ?? false);
 
-  const syncUrl = useCallback((push: boolean) => {
-    const newSearch = buildUrlParams();
-    const targetPath = newSearch
-      ? `${location.pathname}?${newSearch}${location.hash}`
-      : `${location.pathname}${location.hash}`;
-    if (push) {
-      history.pushState(null, "", targetPath);
-    } else {
-      history.replaceState(null, "", targetPath);
-    }
-  }, []);
+  useEffect(() => {
+    if (initializedRef.current) writeUrl();
+  }, [selection, followEnabled]);
 
   useEffect(() => {
-    if (!initializedRef.current) return;
-    if (isRestoringRef.current) return;
-
-    if (debounceRef.current !== null) {
-      clearTimeout(debounceRef.current);
-    }
-
-    syncUrl(false);
-
-    debounceRef.current = window.setTimeout(() => {
-      debounceRef.current = null;
-      syncUrl(true);
-    }, DEBOUNCE_MS);
-  }, [selection, followEnabled, syncUrl]);
-
-  useEffect(() => {
+    const onPopState = () => {
+      applyUrlParams(new URLSearchParams(location.search));
+    };
+    window.addEventListener("popstate", onPopState);
     return () => {
-      if (debounceRef.current !== null) {
-        clearTimeout(debounceRef.current);
-      }
+      window.removeEventListener("popstate", onPopState);
     };
   }, []);
-
-  const handlePopState = useCallback(() => {
-    isRestoringRef.current = true;
-    applyUrlParams(new URLSearchParams(location.search));
-    isRestoringRef.current = false;
-  }, []);
-
-  useEffect(() => {
-    window.addEventListener("popstate", handlePopState);
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-    };
-  }, [handlePopState]);
 
   const simpleStops = useStore((s) => s.simpleStops);
   const gbfsStations = useStore((s) => s.gbfsStations);
@@ -106,31 +94,15 @@ export function useUrlSync() {
 
     const params = new URLSearchParams(location.search);
     const vehicleParam = params.get("vehicle");
-    const tripParam = params.get("trip");
     const stopParams = params.getAll("stop");
     const stationParam = params.get("station");
 
     const hasStops = Object.keys(simpleStops).length > 0;
     const hasStations = gbfsStations.size > 0;
 
-    if (vehicleParam) {
-      if (!hasStops) return;
-      const follow = params.get("follow") === "1";
-      isRestoringRef.current = true;
-      useStore.getState().selectVehicle(vehicleParam, tripParam ?? "");
-      useStore.getState().setFollowEnabled(follow);
-      isRestoringRef.current = false;
-    } else if (stopParams.length > 0) {
-      if (!hasStops) return;
-      isRestoringRef.current = true;
-      useStore.getState().selectStop(stopParams);
-      isRestoringRef.current = false;
-    } else if (stationParam) {
-      if (!hasStations) return;
-      isRestoringRef.current = true;
-      useStore.getState().selectGbfsStation(stationParam);
-      isRestoringRef.current = false;
-    }
+    if ((vehicleParam || stopParams.length > 0) && !hasStops) return;
+    if (stationParam && !vehicleParam && stopParams.length === 0 && !hasStations) return;
+    if (vehicleParam || stopParams.length > 0 || stationParam) applyUrlParams(params);
 
     initializedRef.current = true;
   }, [simpleStops, gbfsStations]);
