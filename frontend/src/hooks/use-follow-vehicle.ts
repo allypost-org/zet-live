@@ -42,8 +42,10 @@ function mapCenter(map: MaplibreMap, [lng, lat]: Position): Position {
  * it moves with the shown vehicle at most once per `FOLLOW_INTERVAL_MS`.
  * `getTrack` gives the current track of a vehicle.
  *
- * `jumpTo` stops user gestures, so the map does not move while it moves for
- * another reason, for example a user zoom or the catch-up move.
+ * `jumpTo` and `easeTo` stop user gestures. They also reset the start point
+ * of a click, so MapLibre then sends a click when the pointer is released. A
+ * pointer press on the map therefore stops the follow mode before a gesture
+ * starts, and the press does not become a click on the map.
  */
 export function useFollowVehicle(
   mapRef: { current: MapRef | null },
@@ -54,11 +56,23 @@ export function useFollowVehicle(
     if (vehicleId === null) return;
 
     let frameId: number | null = null;
+    let container: HTMLElement | null = null;
     let caughtUp = false;
     let lastMove = 0;
+    // Do not call `map.stop` here: it also resets the gesture of this press.
+    // A drag stops the catch-up move without help.
+    const onPointerDown = () => {
+      cancelAnimationOrIdleCallback(frameId);
+      frameId = null;
+      useStore.getState().setFollowEnabled(false);
+    };
     const tick = () => {
       frameId = appRequestAnimationFrame(tick);
       const map = mapRef.current?.getMap();
+      if (map && !container) {
+        container = map.getCanvasContainer();
+        container.addEventListener("pointerdown", onPointerDown);
+      }
       const now = performance.now();
       if (!map || now - lastMove < FOLLOW_INTERVAL_MS || map.isMoving()) return;
       // The map or the vehicle can arrive after the follow mode starts.
@@ -88,6 +102,7 @@ export function useFollowVehicle(
     frameId = appRequestAnimationFrame(tick);
     return () => {
       cancelAnimationOrIdleCallback(frameId);
+      container?.removeEventListener("pointerdown", onPointerDown);
     };
   }, [mapRef, vehicleId, getTrack]);
 }
